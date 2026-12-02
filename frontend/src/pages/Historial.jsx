@@ -7,6 +7,8 @@ const ETIQUETAS = {
   REGISTRO: ['Registro', 'text-bg-success'],
   CAMBIO_TALLER: ['Cambio de taller', 'text-bg-primary'],
   CAMBIO_CLIENTE: ['Cambio de cliente', 'text-bg-info'],
+  VINCULACION: ['Vinculación', 'text-bg-success'],
+  DESVINCULACION: ['Desvinculación', 'text-bg-warning'],
   ACTUALIZACION: ['Actualización', 'text-bg-secondary'],
   DESACTIVACION: ['Desactivación', 'text-bg-warning'],
   REACTIVACION: ['Reactivación', 'text-bg-success'],

@@ -14,6 +14,12 @@ public interface TallerRepository extends JpaRepository<Taller, Long> {
      */
     Optional<Taller> findFirstByRfc(String rfc);
 
+    /** Busca talleres por correo normalizado.
+     * @param email correo en minúsculas
+     * @return taller coincidente si existe
+     */
+    Optional<Taller> findFirstByEmail(String email);
+
     /** Busca talleres con nombre y domicilio normalizados coincidentes.
      * @param nombre nombre en minúsculas
      * @param calle calle en minúsculas

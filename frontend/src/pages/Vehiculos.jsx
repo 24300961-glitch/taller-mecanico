@@ -262,7 +262,7 @@ export default function Vehiculos() {
       await buscar();
     } catch (err) {
       if (err.data && err.data.coincidencias) {
-        const detalles = err.data.coincidencias.map((c) => `${c.placa} · propietario: ${c.cliente} (#${c.clienteId}) — ${c.motivos.join(', ')}`);
+        const detalles = err.data.coincidencias.map((c) => `${c.placa} · propietario: ${c.cliente || 'Sin propietario'}${c.clienteId ? ` (#${c.clienteId})` : ''} — ${c.motivos.join(', ')}`);
         modalM.mostrar('warning', err.message, detalles);
         const ev = {};
         if (err.data.coincidencias.some((c) => c.motivos.indexOf('Misma placa') !== -1)) ev.placa = 'Placa ya registrada';

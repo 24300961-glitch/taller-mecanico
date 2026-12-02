@@ -26,6 +26,7 @@ public final class CreacionCuentaPorRolStrategy implements CreacionUsuarioStrate
      * @param correo correo ya normalizado
      * @param nombre nombre ya validado
      * @param hashContrasena hash BCrypt
+     * @param telefonoRecuperacion teléfono E.164 sin verificar; puede ser null
      * @param rol rol de esta estrategia
      * @return cuenta nueva en estado activo
      * @throws IllegalArgumentException si el rol no está soportado
@@ -33,6 +34,6 @@ public final class CreacionCuentaPorRolStrategy implements CreacionUsuarioStrate
     @Override public UserAccount crear(String correo, String nombre, String hashContrasena, String telefonoRecuperacion, Rol rol) {
         if (!soporta(rol)) throw new IllegalArgumentException("Esta estrategia no soporta el rol solicitado");
         // El rol se recibe del catálogo persistido, nunca del registro público directamente.
-        return new UserAccount(correo, nombre, hashContrasena, rol);
+        return new UserAccount(correo, nombre, hashContrasena, telefonoRecuperacion, rol);
     }
 }

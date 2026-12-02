@@ -27,6 +27,12 @@ public class UserAccount {
     @Column(nullable = false, length = 100)
     private String passwordHash;
 
+    @Column(name = "recovery_phone", length = 20)
+    private String recoveryPhone;
+
+    @Column(name = "recovery_phone_verified", nullable = false)
+    private boolean recoveryPhoneVerified;
+
     @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "rol_id")
     private Rol rol;
@@ -54,9 +60,22 @@ public class UserAccount {
     protected UserAccount() {}
 
     public UserAccount(String email, String fullName, String passwordHash, Rol rol) {
+        this(email, fullName, passwordHash, null, rol);
+    }
+
+    /** Crea una cuenta con teléfono de recuperación aún no verificado.
+     * @param email correo de la cuenta
+     * @param fullName nombre completo
+     * @param passwordHash hash BCrypt
+     * @param recoveryPhone teléfono E.164; puede ser null solo en cuentas heredadas
+     * @param rol rol asignado
+     */
+    public UserAccount(String email, String fullName, String passwordHash, String recoveryPhone, Rol rol) {
         this.email = email.toLowerCase().trim();
         this.fullName = fullName.trim();
         this.passwordHash = passwordHash;
+        this.recoveryPhone = recoveryPhone;
+        this.recoveryPhoneVerified = false;
         this.rol = rol;
     }
 
@@ -64,6 +83,8 @@ public class UserAccount {
     public String getEmail() { return email; }
     public String getFullName() { return fullName; }
     public String getPasswordHash() { return passwordHash; }
+    public String getRecoveryPhone() { return recoveryPhone; }
+    public boolean isRecoveryPhoneVerified() { return recoveryPhoneVerified; }
     public Rol getRol() { return rol; }
     public boolean isEnabled() { return enabled; }
     public Instant getLastLoginAt() { return lastLoginAt; }

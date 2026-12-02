@@ -21,7 +21,7 @@ public interface VehiculoRepository extends JpaRepository<Vehiculo, Long> {
     List<Vehiculo> findByClienteIdOrderByActivoDescPlacaAsc(@Param("clienteId") Long clienteId);
 
     @Query("""
-            select v from Vehiculo v join fetch v.cliente
+            select v from Vehiculo v left join fetch v.cliente
             where (:excluirId is null or v.id <> :excluirId)
               and ( v.placa = :placa or (:vin is not null and v.vin = :vin) )
             """)
@@ -30,7 +30,7 @@ public interface VehiculoRepository extends JpaRepository<Vehiculo, Long> {
                                        @Param("vin") String vin);
 
     @Query("""
-            select v from Vehiculo v join fetch v.cliente c
+            select v from Vehiculo v left join fetch v.cliente c
             where (:incluirInactivos = true or v.activo = true)
               and (:clienteId is null or c.id = :clienteId)
               and (:placa is null or v.placa like :placa)
@@ -53,4 +53,9 @@ public interface VehiculoRepository extends JpaRepository<Vehiculo, Long> {
                              @Param("vin") String vin,
                              @Param("incluirInactivos") boolean incluirInactivos,
                              Pageable pageable);
+
+    /** Lista vehículos activos sin propietario para asociarlos a un cliente.
+     * @return vehículos sin cliente ordenados por placa
+     */
+    List<Vehiculo> findByClienteIsNullAndActivoTrueOrderByPlacaAsc();
 }

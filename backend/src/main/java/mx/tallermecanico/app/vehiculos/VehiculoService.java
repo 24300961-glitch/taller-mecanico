@@ -94,9 +94,11 @@ public class VehiculoService {
             List<String> motivos = new ArrayList<>();
             if (v.getPlaca().equals(d.placa())) motivos.add("Misma placa");
             if (d.vin() != null && d.vin().equals(v.getVin())) motivos.add("Mismo VIN");
+            Long clienteId = v.getCliente() == null ? null : v.getCliente().getId();
+            String cliente = v.getCliente() == null ? null : v.getCliente().getNombreCompleto();
             return new Coincidencia(v.getId(), v.getPlaca(), v.getVin(),
-                    v.getMarca() + " " + v.getModelo() + " " + v.getAnio(), v.getCliente().getId(),
-                    v.getCliente().getNombreCompleto(), v.isActivo(), motivos);
+                    v.getMarca() + " " + v.getModelo() + " " + v.getAnio(), clienteId,
+                    cliente, v.isActivo(), motivos);
         }).toList();
     }
 
@@ -208,7 +210,7 @@ public class VehiculoService {
     public Vehiculo obtener(Long id) {
         Vehiculo v = vehiculos.findById(id)
                 .orElseThrow(() -> new NegocioException(HttpStatus.NOT_FOUND, "No existe un vehículo con ID " + id));
-        v.getCliente().getNombreCompleto();
+        if (v.getCliente() != null) v.getCliente().getNombreCompleto();
         return v;
     }
 
@@ -228,8 +230,8 @@ public class VehiculoService {
         rechazarDuplicados(buscarCoincidencias(d, id));
         Long tallerAntesId = v.getTaller() == null ? null : v.getTaller().getId();
         String tallerAntes = v.getTaller() == null ? null : v.getTaller().getNombre();
-        Long clienteAntesId = v.getCliente().getId();
-        String clienteAntes = v.getCliente().getNombreCompleto();
+        Long clienteAntesId = v.getCliente() == null ? null : v.getCliente().getId();
+        String clienteAntes = v.getCliente() == null ? "Sin propietario" : v.getCliente().getNombreCompleto();
         List<String> cambios = new ArrayList<>();
         comparar(cambios, "marca", v.getMarca(), d.marca());
         comparar(cambios, "modelo", v.getModelo(), d.modelo());
@@ -241,9 +243,9 @@ public class VehiculoService {
         comparar(cambios, "kilometraje", v.getKilometraje() == null ? null : String.valueOf(v.getKilometraje()),
                 d.kilometraje() == null ? null : String.valueOf(d.kilometraje()));
         comparar(cambios, "fotos", v.getFotos(), d.fotos());
-        if (!Objects.equals(v.getCliente().getId(), r.clienteId())) {
+        if (!Objects.equals(clienteAntesId, r.clienteId())) {
             Cliente nuevo = clienteActivo(r.clienteId());
-            cambios.add("cliente: " + v.getCliente().getId() + " -> " + nuevo.getId());
+            cambios.add("cliente: " + (clienteAntesId == null ? "sin propietario" : clienteAntesId) + " -> " + nuevo.getId());
             v.cambiarCliente(nuevo);
         }
         Taller asignado = taller.obtener(r.tallerId());
@@ -257,9 +259,9 @@ public class VehiculoService {
             throw new NegocioException(HttpStatus.BAD_REQUEST, "No hay cambios que guardar.");
         }
         String tallerAhora = ubicacion.getNombre();
-        String clienteAhora = v.getCliente().getNombreCompleto();
+        String clienteAhora = v.getCliente() == null ? "Sin propietario" : v.getCliente().getNombreCompleto();
         boolean cambioTaller = !Objects.equals(tallerAntesId, ubicacion.getId());
-        boolean cambioCliente = !Objects.equals(clienteAntesId, v.getCliente().getId());
+        boolean cambioCliente = !Objects.equals(clienteAntesId, v.getCliente() == null ? null : v.getCliente().getId());
         v.aplicar(d);
         vehiculos.save(v);
         audit.record("VEHICULO", v.getId(), "VEHICULO_ACTUALIZADO", String.join("; ", cambios));
@@ -304,7 +306,8 @@ public class VehiculoService {
         v.desactivar(Texto.limpiar(motivo), auth == null ? null : auth.getName());
         vehiculos.save(v);
         audit.record("VEHICULO", v.getId(), "VEHICULO_DESACTIVADO", "motivo=" + v.getMotivoDesactivacion());
-        historial.save(new HistorialVehiculo(v, v.getPlaca(), v.getCliente().getNombreCompleto(),
+        historial.save(new HistorialVehiculo(v, v.getPlaca(),
+                v.getCliente() == null ? "Sin propietario" : v.getCliente().getNombreCompleto(),
                 v.getTaller() == null ? null : v.getTaller().getNombre(),
                 HistorialVehiculo.Tipo.DESACTIVACION, "motivo=" + v.getMotivoDesactivacion()));
         return v;
@@ -319,15 +322,111 @@ public class VehiculoService {
     public Vehiculo reactivar(Long id) {
         Vehiculo v = obtener(id);
         if (v.isActivo()) throw new NegocioException(HttpStatus.CONFLICT, "El vehículo ya está activo.");
-        if (!v.getCliente().isActivo()) {
+        if (v.getCliente() != null && !v.getCliente().isActivo()) {
             throw new NegocioException(HttpStatus.CONFLICT, "El cliente propietario está desactivado. Reactívalo primero.");
         }
         v.reactivar();
         vehiculos.save(v);
         audit.record("VEHICULO", v.getId(), "VEHICULO_REACTIVADO", null);
-        historial.save(new HistorialVehiculo(v, v.getPlaca(), v.getCliente().getNombreCompleto(),
+        historial.save(new HistorialVehiculo(v, v.getPlaca(),
+                v.getCliente() == null ? "Sin propietario" : v.getCliente().getNombreCompleto(),
                 v.getTaller() == null ? null : v.getTaller().getNombre(),
                 HistorialVehiculo.Tipo.REACTIVACION, null));
+        return v;
+    }
+
+    /** Lista vehículos activos sin propietario para asociarlos desde un cliente.
+     * @return vehículos sin cliente ordenados por placa
+     */
+    @Transactional(readOnly = true)
+    public List<Vehiculo> sinPropietario() {
+        return vehiculos.findByClienteIsNullAndActivoTrueOrderByPlacaAsc();
+    }
+
+    /** Lista los vehículos asociados a un cliente concreto.
+     * @param clienteId identificador del cliente
+     * @return vehículos del cliente, activos primero
+     * @throws NegocioException 404 si el cliente no existe
+     */
+    @Transactional(readOnly = true)
+    public List<Vehiculo> deCliente(Long clienteId) {
+        if (!clientes.existsById(clienteId)) {
+            throw new NegocioException(HttpStatus.NOT_FOUND, "No existe un cliente con ID " + clienteId);
+        }
+        return vehiculos.findByClienteIdOrderByActivoDescPlacaAsc(clienteId);
+    }
+
+    /** Obtiene un vehículo asociado a un cliente concreto.
+     * @param clienteId cliente consultado
+     * @param vehiculoId vehículo asociado
+     * @return vehículo asociado
+     * @throws NegocioException 404 si el vehículo no está asociado a ese cliente
+     */
+    @Transactional(readOnly = true)
+    public Vehiculo deCliente(Long clienteId, Long vehiculoId) {
+        Vehiculo v = obtener(vehiculoId);
+        if (v.getCliente() == null || !v.getCliente().getId().equals(clienteId)) {
+            throw new NegocioException(HttpStatus.NOT_FOUND, "El vehículo no está asociado a este cliente.");
+        }
+        return v;
+    }
+
+    /** Asocia un vehículo sin propietario a un cliente activo.
+     * @param clienteId cliente que será propietario
+     * @param vehiculoId vehículo a asociar
+     * @param motivo motivo opcional de la asociación
+     * @return vehículo asociado
+     * @throws NegocioException si el cliente o el vehículo no están disponibles
+     */
+    @Transactional
+    public Vehiculo asociar(Long clienteId, Long vehiculoId, String motivo) {
+        Cliente cliente = clienteActivo(clienteId);
+        Vehiculo v = obtener(vehiculoId);
+        if (v.getCliente() != null) {
+            if (v.getCliente().getId().equals(clienteId)) {
+                throw new NegocioException(HttpStatus.CONFLICT, "El vehículo ya está asociado a este cliente.");
+            }
+            throw new NegocioException(HttpStatus.CONFLICT,
+                    "El vehículo pertenece a otro cliente. Desvincúlalo antes de asociarlo.");
+        }
+        if (!v.isActivo()) {
+            throw new NegocioException(HttpStatus.CONFLICT, "El vehículo está desactivado. Reactívalo antes de asociarlo.");
+        }
+        String limpio = Texto.limpiar(motivo);
+        v.cambiarCliente(cliente);
+        vehiculos.save(v);
+        audit.record("VEHICULO", v.getId(), "VEHICULO_ASOCIADO",
+                "cliente=" + cliente.getId() + (limpio == null ? "" : "; motivo=" + limpio));
+        historial.save(new HistorialVehiculo(v, v.getPlaca(), cliente.getNombreCompleto(),
+                v.getTaller() == null ? null : v.getTaller().getNombre(),
+                HistorialVehiculo.Tipo.VINCULACION,
+                "Asociado a " + cliente.getNombreCompleto() + (limpio == null ? "" : " · " + limpio)));
+        return v;
+    }
+
+    /** Desvincula un vehículo de su cliente sin borrarlo ni desactivarlo.
+     * @param clienteId cliente del que se desvincula
+     * @param vehiculoId vehículo a desvincular
+     * @param motivo motivo opcional de la desvinculación
+     * @return vehículo sin propietario
+     * @throws NegocioException si el vehículo no pertenece a ese cliente
+     */
+    @Transactional
+    public Vehiculo desvincular(Long clienteId, Long vehiculoId, String motivo) {
+        Vehiculo v = obtener(vehiculoId);
+        if (v.getCliente() == null || !v.getCliente().getId().equals(clienteId)) {
+            throw new NegocioException(HttpStatus.CONFLICT, "El vehículo no está asociado a este cliente.");
+        }
+        String clienteNombre = v.getCliente().getNombreCompleto();
+        String limpio = Texto.limpiar(motivo);
+        v.cambiarCliente(null);
+        vehiculos.save(v);
+        audit.record("VEHICULO", v.getId(), "VEHICULO_DESVINCULADO",
+                "cliente=" + clienteId + (limpio == null ? "" : "; motivo=" + limpio));
+        historial.save(new HistorialVehiculo(v, v.getPlaca(), clienteNombre,
+                v.getTaller() == null ? null : v.getTaller().getNombre(),
+                HistorialVehiculo.Tipo.DESVINCULACION,
+                "Desvinculado de " + clienteNombre + (limpio == null ? "" : " · " + limpio)));
         return v;
     }
 

@@ -8,6 +8,11 @@ const VACIO_TALLER = {
   codigoPostal: '', estado: '', municipio: '', colonia: '', activo: 'true',
 };
 
+const ESTATUS_DEFAULT = [
+  { clave: 'ACTIVO', nombre: 'Activo' },
+  { clave: 'BAJA', nombre: 'Baja' },
+];
+
 function direccion(t) {
   return [t.calle, t.numero, t.colonia, t.codigoPostal, t.municipio, t.estado].filter(Boolean).join(', ');
 }
@@ -22,6 +27,7 @@ export default function Talleres() {
   const [preview, setPreview] = useState(null);
   const [fotoActual, setFotoActual] = useState(null);
   const [estados, setEstados] = useState([]);
+  const [estatus, setEstatus] = useState(ESTATUS_DEFAULT);
   const [municipios, setMunicipios] = useState([]);
   const [colonias, setColonias] = useState([]);
   const [cpPorColonia, setCpPorColonia] = useState({});
@@ -45,6 +51,15 @@ export default function Talleres() {
       setEstados((await api('/api/sepomex/estados')) || []);
     } catch (e) {
       setAvisoCp(e.message);
+    }
+  };
+
+  const cargarEstatus = async () => {
+    try {
+      const lista = await api('/api/estatus');
+      if (Array.isArray(lista) && lista.length) setEstatus(lista);
+    } catch (e) {
+      /* Se conserva el catálogo local si el endpoint no está disponible. */
     }
   };
 
@@ -114,6 +129,7 @@ export default function Talleres() {
 
   useEffect(() => {
     cargarEstados();
+    cargarEstatus();
     cargarTalleres();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -278,7 +294,7 @@ export default function Talleres() {
     try {
       const url = editandoId ? `/api/talleres/${editandoId}` : '/api/talleres';
       const r = await api(url, { method: editandoId ? 'PUT' : 'POST', body: fd });
-      const resumen = [r.nombre, `RFC ${r.rfc}`, r.email, r.telefono, direccion(r), r.activo ? 'activo' : 'inactivo', r.fotoPath ? 'foto guardada' : 'sin foto'].join(' · ');
+      const resumen = [r.nombre, `RFC ${r.rfc}`, r.email, r.telefono, direccion(r), r.activo ? 'Activo' : 'Baja', r.fotoPath ? 'foto guardada' : 'sin foto'].join(' · ');
       general.mostrar('success', `${r.message} ${resumen}`);
       push(r.message, true);
       modoAlta();
@@ -286,7 +302,7 @@ export default function Talleres() {
     } catch (err) {
       if (err.data && err.data.tallerExistente) {
         const ex = err.data.tallerExistente;
-        formAlerta.mostrar('warning', `${err.message} Existente: ${ex.nombre} · RFC ${ex.rfc} · ${direccion(ex)}`);
+        formAlerta.mostrar('warning', `${err.message} Existente: ${ex.nombre} · RFC ${ex.rfc}${ex.email ? ` · ${ex.email}` : ''} · ${direccion(ex)}`);
       } else {
         const detalles = err.data && err.data.errores ? Object.values(err.data.errores) : [];
         formAlerta.mostrar(err.status === 409 ? 'warning' : 'danger', `No se guardó el taller: ${err.message}`, detalles);
@@ -312,6 +328,10 @@ export default function Talleres() {
       general.mostrarError(e);
     }
   };
+
+  const opcionesBase = (estatus.length ? estatus : ESTATUS_DEFAULT)
+    .filter((e) => e.clave === 'ACTIVO' || e.clave === 'BAJA');
+  const opcionesEstatus = opcionesBase.length ? opcionesBase : ESTATUS_DEFAULT;
 
   return (
     <Layout titulo="Talleres" subtitulo="Registro y estatus de talleres">
@@ -360,7 +380,7 @@ export default function Talleres() {
                       <td>{t.rfc || '—'}</td>
                       <td>{direccion(t) || 'Dirección pendiente'}</td>
                       <td>
-                        <EstadoBadge activo={t.activo} textoActivo="Activo" textoInactivo="Inactivo" />
+                        <EstadoBadge activo={t.activo} textoActivo="Activo" textoInactivo="Baja" />
                       </td>
                       <td className="text-end">
                         <div className="d-flex gap-1 justify-content-end">
@@ -368,7 +388,7 @@ export default function Talleres() {
                             Editar
                           </button>
                           <button type="button" className="btn btn-sm btn-outline-secondary me-1" onClick={() => cambiarEstatus(t)}>
-                            {t.activo ? 'Desactivar' : 'Reactivar'}
+                            {t.activo ? 'Dar de baja' : 'Reactivar'}
                           </button>
                         </div>
                       </td>
@@ -478,8 +498,9 @@ export default function Talleres() {
               </fieldset>
               <Campo label="Estatus" required htmlFor="tActivo">
                 <select id="tActivo" name="activo" className="form-select" required value={form.activo} onChange={(e) => setForm({ ...form, activo: e.target.value })}>
-                  <option value="true">Activo</option>
-                  <option value="false">Inactivo</option>
+                  {opcionesEstatus.map((e) => (
+                    <option key={e.clave} value={e.clave === 'ACTIVO' ? 'true' : 'false'}>{e.nombre}</option>
+                  ))}
                 </select>
               </Campo>
               <BotonCargando type="submit" className="btn btn-accent w-100" cargando={ocupadoGuardar} textoCargando={editandoId ? 'Guardando cambios...' : 'Guardando...'}>

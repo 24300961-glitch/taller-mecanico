@@ -78,6 +78,15 @@ public class VehiculoController {
         return service.propietariosActivos().stream().map(VehiculoController::vistaPropietario).toList();
     }
 
+    @GetMapping("/sin-asignar")
+    @PreAuthorize("hasAnyAuthority('VEHICULOS_CONSULTAR','VEHICULOS_EDITAR','CLIENTES_EDITAR')")
+    /** Lista vehículos activos sin propietario para asociarlos a un cliente.
+     * @return vehículos sin propietario
+     */
+    public List<Map<String, Object>> sinAsignar() {
+        return service.sinPropietario().stream().map(VehiculoController::vista).toList();
+    }
+
     /** Consulta únicamente vehículos de la cuenta Cliente autenticada.
      * @param principal principal autenticado por Spring Security
      * @return vehículos propios con su taller específico
@@ -197,8 +206,8 @@ public class VehiculoController {
     public static Map<String, Object> vista(Vehiculo v) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", v.getId());
-        m.put("clienteId", v.getCliente().getId());
-        m.put("cliente", v.getCliente().getNombreCompleto());
+        m.put("clienteId", v.getCliente() == null ? null : v.getCliente().getId());
+        m.put("cliente", v.getCliente() == null ? null : v.getCliente().getNombreCompleto());
         m.put("tallerId", v.getTaller() == null ? null : v.getTaller().getId());
         m.put("taller", v.getTaller() == null ? null : v.getTaller().getNombre());
         m.put("tallerActivo", v.getTaller() != null && v.getTaller().isActivo());

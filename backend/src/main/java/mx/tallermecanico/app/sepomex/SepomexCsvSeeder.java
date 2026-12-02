@@ -1,17 +1,21 @@
 package mx.tallermecanico.app.sepomex;
 
-import jakarta.persistence.EntityManager;
 import mx.tallermecanico.app.common.Texto;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -21,22 +25,25 @@ import java.util.Set;
 @Component
 public class SepomexCsvSeeder implements ApplicationRunner {
     private static final Logger log = LoggerFactory.getLogger(SepomexCsvSeeder.class);
-    private static final int BATCH_SIZE = 1000;
-    private final EntityManager entityManager;
+    private static final int BATCH_SIZE = 500;
+    private static final String INSERT_PREFIX =
+            "INSERT INTO catalogo_codigos_postales (codigo_postal, colonia, municipio, estado) VALUES ";
+
+    private final JdbcTemplate jdbcTemplate;
     private final CodigoPostalRepository repository;
     private final String archivo;
     private final boolean importar;
 
     /** Configura el seeder sin asumir una ubicación de archivo ni cargarlo por defecto.
-     * @param entityManager persistencia por lotes
+     * @param jdbcTemplate inserción masiva por lotes SQL
      * @param repository conteo del catálogo
      * @param archivo ruta local configurada del archivo
      * @param importar habilitación explícita de carga inicial
      */
-    public SepomexCsvSeeder(EntityManager entityManager, CodigoPostalRepository repository,
+    public SepomexCsvSeeder(JdbcTemplate jdbcTemplate, CodigoPostalRepository repository,
                             @Value("${app.sepomex.archivo:}") String archivo,
                             @Value("${app.sepomex.importar:false}") boolean importar) {
-        this.entityManager = entityManager;
+        this.jdbcTemplate = jdbcTemplate;
         this.repository = repository;
         this.archivo = archivo;
         this.importar = importar;
@@ -44,13 +51,19 @@ public class SepomexCsvSeeder implements ApplicationRunner {
 
     /** Importa el catálogo cuando se habilita y la tabla aún está vacía.
      * @param args argumentos de inicio de Spring
-     * @return No aplica; persiste filas del catálogo.
-     * @throws Exception si el archivo configurado no se puede leer o sus columnas requeridas faltan
+     * @throws Exception si el archivo configurado no se puede leer o falla la inserción
      */
     @Override
     @Transactional
     public void run(ApplicationArguments args) throws Exception {
-        if (!importar || archivo == null || archivo.isBlank()) return;
+        if (!importar) {
+            log.info("[SEPOMEX] Importación omitida (app.sepomex.importar=false).");
+            return;
+        }
+        if (archivo == null || archivo.isBlank()) {
+            log.warn("[SEPOMEX] Importación habilitada, pero app.sepomex.archivo está vacío; se omite.");
+            return;
+        }
         if (repository.count() > 0) {
             log.info("[SEPOMEX] Catálogo ya poblado; se omite la importación para evitar duplicados.");
             return;
@@ -60,11 +73,12 @@ public class SepomexCsvSeeder implements ApplicationRunner {
             log.warn("[SEPOMEX] No se encontró el archivo local configurado: {}", path);
             return;
         }
+        log.info("[SEPOMEX] Iniciando importación desde {}", path);
         long inserted = importarArchivo(path);
         log.info("[SEPOMEX] Importación terminada: {} filas cargadas desde {}", inserted, path.getFileName());
     }
 
-    /** Lee TXT oficial SEPOMEX delimitado por `|` o CSV delimitado por coma.
+    /** Lee TXT oficial SEPOMEX delimitado por `|` o CSV delimitado por coma e inserta por lotes SQL.
      * @param path archivo local con encabezado SEPOMEX o columnas oficiales en orden
      * @return número de filas persistidas
      * @throws Exception si falta una columna necesaria o falla la lectura
@@ -81,47 +95,69 @@ public class SepomexCsvSeeder implements ApplicationRunner {
         String[] initial = split(first, delimiter);
         int[] columns = columnIndexes(initial);
         boolean hasHeader = columns != null;
+        int[] activeColumns = hasHeader ? columns : columnsOfficial();
+
         long rows = 0;
-        int batch = 0;
+        long nextProgressLog = 25_000;
         Set<String> seen = new HashSet<>();
-        if (!hasHeader) { rows += insertRow(initial, columnsOfficial(), seen); batch++; }
+        List<String[]> chunk = new ArrayList<>(BATCH_SIZE);
+
+        if (!hasHeader) {
+            rows += collectRow(initial, activeColumns, seen, chunk);
+        }
         for (int i = inicio + 1; i < lines.size(); i++) {
             String line = lines.get(i);
             if (line == null || line.isBlank()) continue;
-            long added = insertRow(split(line, delimiter), columns == null ? columnsOfficial() : columns, seen);
-            rows += added;
-            batch += (int) added;
-            if (batch >= BATCH_SIZE) {
-                entityManager.flush(); entityManager.clear();
-                batch = 0;
+            rows += collectRow(split(line, delimiter), activeColumns, seen, chunk);
+            if (chunk.size() >= BATCH_SIZE) {
+                flushChunk(chunk);
+                if (rows >= nextProgressLog) {
+                    log.info("[SEPOMEX] Progreso: {} filas insertadas...", rows);
+                    nextProgressLog += 25_000;
+                }
             }
         }
-        entityManager.flush();
+        if (!chunk.isEmpty()) {
+            flushChunk(chunk);
+        }
         return rows;
     }
 
-    /** Lee todas las líneas detectando la codificación real del archivo descargado.
-     * @param path archivo local del catálogo SEPOMEX
-     * @return líneas del archivo sin finales de línea
-     * @throws IOException si el archivo no se puede leer
-     */
-    private static List<String> leerLineas(Path path) throws java.io.IOException {
-        // El archivo oficial CPdescarga.txt de SEPOMEX viene en ISO-8859-1; se lee
-        // directamente en esa codificación para conservar acentos de colonias y municipios.
-        byte[] bytes = Files.readAllBytes(path);
-        String contenido = new String(bytes, java.nio.charset.Charset.forName("ISO-8859-1"));
-        String limpio = contenido.replace("\uFEFF", "");
-        return java.util.Arrays.asList(limpio.split("\r?\n"));
+    private void flushChunk(List<String[]> chunk) {
+        String placeholders = String.join(", ", Collections.nCopies(chunk.size(), "(?, ?, ?, ?)"));
+        Object[] params = new Object[chunk.size() * 4];
+        int p = 0;
+        for (String[] row : chunk) {
+            params[p++] = row[0];
+            params[p++] = row[1];
+            params[p++] = row[2];
+            params[p++] = row[3];
+        }
+        jdbcTemplate.update(INSERT_PREFIX + placeholders, params);
+        chunk.clear();
     }
 
-    /** Persists one valid SEPOMEX row and filters exact duplicates in the file.
-     * @param fields parsed values from one line
-     * @param indexes source-column indexes for CP, colonia, municipio and estado
-     * @param seen deduplication keys already loaded
-     * @return 1 if inserted, otherwise 0
+    /** Lee todas las líneas en ISO-8859-1 para conservar acentos del archivo oficial SEPOMEX.
+     * @param path archivo local del catálogo SEPOMEX
+     * @return líneas del archivo sin finales de línea
+     * @throws java.io.IOException si el archivo no se puede leer
      */
-    private long insertRow(String[] fields, int[] indexes, Set<String> seen) {
-        int max = java.util.Arrays.stream(indexes).max().orElse(Integer.MAX_VALUE);
+    private static List<String> leerLineas(Path path) throws java.io.IOException {
+        byte[] bytes = Files.readAllBytes(path);
+        String contenido = new String(bytes, StandardCharsets.ISO_8859_1);
+        String limpio = contenido.replace("\uFEFF", "");
+        return Arrays.asList(limpio.split("\r?\n"));
+    }
+
+    /** Valida y agrega una fila SEPOMEX al lote actual filtrando duplicados exactos en el archivo.
+     * @param fields valores separados de una línea
+     * @param indexes posiciones de CP, colonia, municipio y estado
+     * @param seen claves ya procesadas para evitar duplicados
+     * @param chunk acumulador del lote actual
+     * @return 1 si se agregó al lote, 0 en caso contrario
+     */
+    private static long collectRow(String[] fields, int[] indexes, Set<String> seen, List<String[]> chunk) {
+        int max = Arrays.stream(indexes).max().orElse(Integer.MAX_VALUE);
         if (fields.length <= max) return 0;
         String cp = clean(fields[indexes[0]]);
         String colonia = lower(fields[indexes[1]]);
@@ -130,7 +166,7 @@ public class SepomexCsvSeeder implements ApplicationRunner {
         if (cp == null || !cp.matches("\\d{5}") || colonia == null || municipio == null || estado == null) return 0;
         String key = cp + "|" + colonia + "|" + municipio + "|" + estado;
         if (!seen.add(key)) return 0;
-        entityManager.persist(new CodigoPostal(cp, colonia, municipio, estado));
+        chunk.add(new String[]{cp, colonia, municipio, estado});
         return 1;
     }
 
@@ -139,7 +175,7 @@ public class SepomexCsvSeeder implements ApplicationRunner {
      * @return posiciones CP/colonia/municipio/estado o null si no es encabezado
      */
     private int[] columnIndexes(String[] header) {
-        String[] names = java.util.Arrays.stream(header).map(SepomexCsvSeeder::headerName).toArray(String[]::new);
+        String[] names = Arrays.stream(header).map(SepomexCsvSeeder::headerName).toArray(String[]::new);
         int cp = find(names, "d_codigo", "codigo_postal", "codigo postal");
         int colonia = find(names, "d_asenta", "colonia", "asentamiento");
         int municipio = find(names, "d_mnpio", "d_munipio", "municipio");
@@ -169,7 +205,7 @@ public class SepomexCsvSeeder implements ApplicationRunner {
      * @return columnas limpias de comillas externas y BOM
      */
     private static String[] split(String line, char delimiter) {
-        java.util.ArrayList<String> parts = new java.util.ArrayList<>();
+        ArrayList<String> parts = new ArrayList<>();
         StringBuilder current = new StringBuilder();
         boolean quoted = false;
         String cleanLine = line.replace("\uFEFF", "");

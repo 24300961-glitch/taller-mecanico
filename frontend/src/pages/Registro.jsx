@@ -42,7 +42,8 @@ export default function Registro() {
       e.fullName = 'El nombre debe tener de 2 a 100 caracteres y solo letras, espacios, puntos, apóstrofos o guiones';
     if (!d.email || d.email.length > 190 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email))
       e.email = 'Ingresa un correo válido';
-    if (d.telefono && !/^\+[1-9]\d{7,14}$/.test(d.telefono))
+    if (!d.telefono) e.telefono = 'El teléfono es obligatorio';
+    else if (!/^\+[1-9]\d{7,14}$/.test(d.telefono))
       e.telefono = 'Usa formato internacional, por ejemplo +525512345678';
     const f = requisitosContrasena(d.password);
     if (d.password && f.length) e.password = 'La contraseña no cumple: ' + f.join(', ');
@@ -61,7 +62,7 @@ export default function Registro() {
         fullName: d.fullName,
         password: d.password,
         confirmPassword: d.confirmPassword,
-        recoveryPhone: d.telefono || null,
+        recoveryPhone: d.telefono,
       };
       const r = await api('/api/auth/register', { method: 'POST', body });
       mostrar('success', (r.message || 'Cuenta creada correctamente.') + ' Redirigiendo al inicio de sesión...');
@@ -116,11 +117,12 @@ export default function Registro() {
                       value={form.email} onChange={set('email')}
                     />
                   </Campo>
-                  <Campo label="Teléfono (opcional)" htmlFor="telefono" error={errores.telefono}>
+                  <Campo label="Teléfono" required htmlFor="telefono" error={errores.telefono}>
                     <input
                       type="tel" id="telefono" name="telefono" className={`form-control${errores.telefono ? ' is-invalid' : ''}`}
-                      placeholder="+525512345678" autoComplete="tel" value={form.telefono} onChange={set('telefono')}
+                      placeholder="+525512345678" autoComplete="tel" required value={form.telefono} onChange={set('telefono')}
                     />
+                    <div className="form-text">Formato internacional, por ejemplo +525512345678.</div>
                   </Campo>
                   <Campo label="Contraseña" required htmlFor="password" error={errores.password}>
                     <PasswordConOjo

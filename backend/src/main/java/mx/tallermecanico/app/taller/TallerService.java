@@ -183,13 +183,16 @@ public class TallerService {
                 + "\" no se puede borrar. Cambia su estatus a inactivo.");
     }
 
-    /** Comprueba los dos criterios solicitados de duplicidad.
+    /** Comprueba RFC, correo y nombre/dirección antes de guardar.
      * @param d datos normalizados del taller
      * @param excluirId identificador propio al editar; null al registrar
      * @throws NegocioException 409 con los datos del taller existente
      */
     private void rechazarDuplicado(DatosTaller d, Long excluirId) {
         Taller existente = talleres.findFirstByRfc(d.rfc()).filter(t -> !t.getId().equals(excluirId)).orElse(null);
+        if (existente == null && d.email() != null) {
+            existente = talleres.findFirstByEmail(d.email()).filter(t -> !t.getId().equals(excluirId)).orElse(null);
+        }
         if (existente == null) {
             existente = talleres.findByNombreAndCalleAndNumeroAndColoniaAndCodigoPostalAndMunicipioAndEstado(
                             d.nombre(), d.calle(), d.numero(), d.colonia(), d.codigoPostal(), d.municipio(), d.estado())
@@ -201,7 +204,7 @@ public class TallerService {
             detalle.put("codigo", "TALLER_DUPLICADO");
             detalle.put("tallerExistente", vistaBasica(existente));
             throw new NegocioException(HttpStatus.CONFLICT,
-                    "No se creó el taller: ya existe uno con el mismo RFC o nombre y dirección.", detalle);
+                    "No se creó el taller: ya existe uno con el mismo RFC, correo o nombre y dirección.", detalle);
         }
     }
 

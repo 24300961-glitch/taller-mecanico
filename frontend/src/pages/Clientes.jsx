@@ -66,6 +66,7 @@ export default function Clientes() {
     vRegistrar: tienePermiso('VEHICULOS_REGISTRAR'),
     vEditar: tienePermiso('VEHICULOS_EDITAR'),
     vDesactivar: tienePermiso('VEHICULOS_DESACTIVAR'),
+    asociar: tienePermiso('CLIENTES_EDITAR') || tienePermiso('VEHICULOS_EDITAR'),
   };
   const [q, setQ] = useState('');
   const [inactivos, setInactivos] = useState(false);
@@ -138,6 +139,22 @@ export default function Clientes() {
   const [errorMotivo, setErrorMotivo] = useState('');
   const [ocupadoDes, setOcupadoDes] = useState(false);
   const modalDs = useAlerta();
+
+  // Modal asociar vehículo existente
+  const [modalAsociar, setModalAsociar] = useState(false);
+  const [vehiculosLibres, setVehiculosLibres] = useState([]);
+  const [vehiculoAsociarId, setVehiculoAsociarId] = useState('');
+  const [errorAsociar, setErrorAsociar] = useState('');
+  const [ocupadoAsociar, setOcupadoAsociar] = useState(false);
+  const modalAs = useAlerta();
+
+  // Modal desvincular vehículo
+  const [modalDesvincular, setModalDesvincular] = useState(false);
+  const [vehiculoDesvincular, setVehiculoDesvincular] = useState(null);
+  const [motivoDesvincular, setMotivoDesvincular] = useState('');
+  const [errorMotivoDesvincular, setErrorMotivoDesvincular] = useState('');
+  const [ocupadoDesvincular, setOcupadoDesvincular] = useState(false);
+  const modalDv = useAlerta();
 
   const buscar = async (pag) => {
     const p = typeof pag === 'number' ? Math.max(0, pag) : pagina;
@@ -441,7 +458,7 @@ export default function Clientes() {
       if (cliente) await verCliente(cliente.id);
     } catch (err) {
       if (err.data && err.data.coincidencias) {
-        const detalles = err.data.coincidencias.map((c) => `${c.placa} · propietario: ${c.cliente} (#${c.clienteId}) — ${c.motivos.join(', ')}`);
+        const detalles = err.data.coincidencias.map((c) => `${c.placa} · propietario: ${c.cliente || 'Sin propietario'}${c.clienteId ? ` (#${c.clienteId})` : ''} — ${c.motivos.join(', ')}`);
         modalVh.mostrar('warning', err.message, detalles);
         const ev = {};
         if (err.data.coincidencias.some((c) => c.motivos.indexOf('Misma placa') !== -1)) ev.placa = 'Placa ya registrada';
@@ -557,6 +574,73 @@ export default function Clientes() {
     } catch (e) {
       general.mostrarError(e);
       push(e.message, false);
+    }
+  };
+
+  const abrirAsociar = async () => {
+    modalAs.limpiar();
+    setErrorAsociar('');
+    setVehiculoAsociarId('');
+    setOcupadoAsociar(false);
+    try {
+      const libres = await api('/api/vehiculos/sin-asignar');
+      setVehiculosLibres(libres || []);
+      setModalAsociar(true);
+    } catch (e) {
+      general.mostrarError(e);
+    }
+  };
+
+  const asociarVehiculo = async () => {
+    modalAs.limpiar();
+    if (!vehiculoAsociarId) {
+      setErrorAsociar('Selecciona un vehículo.');
+      return;
+    }
+    if (!cliente) return;
+    setOcupadoAsociar(true);
+    try {
+      const r = await api(`/api/clientes/${cliente.id}/vehiculos`, {
+        method: 'POST',
+        body: { vehiculoId: Number(vehiculoAsociarId) },
+      });
+      setModalAsociar(false);
+      push(r.message, true);
+      await verCliente(cliente.id);
+    } catch (e) {
+      modalAs.mostrarError(e);
+    } finally {
+      setOcupadoAsociar(false);
+    }
+  };
+
+  const abrirDesvincular = (v) => {
+    setVehiculoDesvincular(v);
+    setMotivoDesvincular('');
+    setErrorMotivoDesvincular('');
+    modalDv.limpiar();
+    setModalDesvincular(true);
+  };
+
+  const desvincularVehiculo = async () => {
+    modalDv.limpiar();
+    if (!cliente || !vehiculoDesvincular) return;
+    const m = motivoDesvincular.trim();
+    if (m && m.length < 5) {
+      setErrorMotivoDesvincular('El motivo debe tener al menos 5 caracteres o dejarse vacío.');
+      return;
+    }
+    setOcupadoDesvincular(true);
+    try {
+      const query = m ? `?motivo=${encodeURIComponent(m)}` : '';
+      const r = await api(`/api/clientes/${cliente.id}/vehiculos/${vehiculoDesvincular.id}${query}`, { method: 'DELETE' });
+      setModalDesvincular(false);
+      push(r.message, true);
+      await verCliente(cliente.id);
+    } catch (e) {
+      modalDv.mostrarError(e);
+    } finally {
+      setOcupadoDesvincular(false);
     }
   };
 
@@ -736,11 +820,18 @@ export default function Clientes() {
                     <>
                       <div className="d-flex justify-content-between align-items-center mb-2">
                         <h3 className="h6 fw-semibold mb-0">Vehículos ({(cliente.vehiculos || []).length})</h3>
-                        {P.vRegistrar && cliente.activo && (
-                          <button type="button" className="btn btn-sm btn-accent" onClick={() => abrirVehiculo(null)}>
-                            + Agregar vehículo
-                          </button>
-                        )}
+                        <div className="d-flex gap-2">
+                          {P.asociar && cliente.activo && (
+                            <button type="button" className="btn btn-sm btn-outline-primary" onClick={abrirAsociar}>
+                              Asociar existente
+                            </button>
+                          )}
+                          {P.vRegistrar && cliente.activo && (
+                            <button type="button" className="btn btn-sm btn-accent" onClick={() => abrirVehiculo(null)}>
+                              + Agregar vehículo
+                            </button>
+                          )}
+                        </div>
                       </div>
                       {(!cliente.vehiculos || cliente.vehiculos.length === 0) && (
                         <p className="small text-muted mb-0">Este cliente no tiene vehículos registrados.</p>
@@ -786,6 +877,11 @@ export default function Clientes() {
                                       {P.vDesactivar && !v.activo && cliente.activo && (
                                         <button type="button" className="btn btn-sm btn-outline-success" onClick={() => reactivar('vehiculo', v.id)}>
                                           Reactivar
+                                        </button>
+                                      )}
+                                      {P.asociar && (
+                                        <button type="button" className="btn btn-sm btn-outline-warning" onClick={() => abrirDesvincular(v)}>
+                                          Desvincular
                                         </button>
                                       )}
                                     </div>
@@ -1138,6 +1234,84 @@ export default function Clientes() {
         <p className="small">{descripcionDesactivar}</p>
         <Campo label="Motivo" required htmlFor="dMotivo" error={errorMotivo}>
           <textarea id="dMotivo" name="motivo" className={`form-control${errorMotivo ? ' is-invalid' : ''}`} rows="3" required minLength="5" maxLength="250" value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+        </Campo>
+      </Modal>
+
+      <Modal
+        abierto={modalAsociar}
+        titulo="Asociar vehículo existente"
+        onCerrar={() => setModalAsociar(false)}
+        onSubmit={asociarVehiculo}
+        pie={
+          vehiculosLibres.length === 0 ? (
+            <button type="button" className="btn btn-secondary" onClick={() => setModalAsociar(false)}>
+              Cerrar
+            </button>
+          ) : (
+            <BotonCargando type="submit" className="btn btn-primary" cargando={ocupadoAsociar} textoCargando="Asociando...">
+              Asociar vehículo
+            </BotonCargando>
+          )
+        }
+      >
+        {modalAs.alerta && (
+          <Alerta tipo={modalAs.alerta.tipo} mensaje={modalAs.alerta.mensaje} detalles={modalAs.alerta.detalles} onCerrar={modalAs.limpiar} />
+        )}
+        <p className="small text-muted">
+          Cliente: <span className="fw-semibold">{cliente ? `${cliente.nombreCompleto} (#${cliente.id})` : ''}</span>
+        </p>
+        {vehiculosLibres.length === 0 ? (
+          <div className="alert alert-secondary small mb-0">
+            No hay vehículos activos sin propietario. Registra un vehículo nuevo o desvincula uno primero.
+          </div>
+        ) : (
+          <Campo label="Vehículo" required htmlFor="asociarVehiculo" error={errorAsociar}>
+            <select
+              id="asociarVehiculo" className={`form-select${errorAsociar ? ' is-invalid' : ''}`} required
+              value={vehiculoAsociarId}
+              onChange={(e) => {
+                setVehiculoAsociarId(e.target.value);
+                setErrorAsociar('');
+              }}
+            >
+              <option value="">Selecciona un vehículo</option>
+              {vehiculosLibres.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.placa} · {v.marca} {v.modelo} {v.anio}{v.taller ? ` · ${v.taller}` : ''}
+                </option>
+              ))}
+            </select>
+          </Campo>
+        )}
+      </Modal>
+
+      <Modal
+        abierto={modalDesvincular}
+        titulo="Desvincular vehículo"
+        onCerrar={() => setModalDesvincular(false)}
+        onSubmit={desvincularVehiculo}
+        pie={
+          <BotonCargando type="submit" className="btn btn-danger" cargando={ocupadoDesvincular} textoCargando="Desvinculando...">
+            Desvincular
+          </BotonCargando>
+        }
+      >
+        {modalDv.alerta && (
+          <Alerta tipo={modalDv.alerta.tipo} mensaje={modalDv.alerta.mensaje} detalles={modalDv.alerta.detalles} onCerrar={modalDv.limpiar} />
+        )}
+        <p className="small">
+          Se desvinculará el vehículo con placa{' '}
+          <span className="fw-semibold">{vehiculoDesvincular ? vehiculoDesvincular.placa : ''}</span> del cliente. El
+          vehículo no se borra ni se desactiva; quedará disponible para asociarlo a otro cliente.
+        </p>
+        <Campo label="Motivo (opcional)" htmlFor="motivoDesvincular" error={errorMotivoDesvincular}>
+          <textarea
+            id="motivoDesvincular" name="motivo"
+            className={`form-control${errorMotivoDesvincular ? ' is-invalid' : ''}`}
+            rows="3" maxLength="250" value={motivoDesvincular}
+            onChange={(e) => setMotivoDesvincular(e.target.value)}
+            placeholder="Ej. El vehículo cambió de propietario"
+          />
         </Campo>
       </Modal>
       {zona}

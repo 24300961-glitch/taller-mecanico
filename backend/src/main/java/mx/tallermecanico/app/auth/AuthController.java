@@ -40,7 +40,8 @@ public class AuthController {
             @Pattern(regexp = PATRON_NOMBRE, message = "El nombre debe tener de 2 a 100 caracteres y solo letras, espacios, puntos, apóstrofos o guiones") String fullName,
             @NotBlank(message = "La contraseña es obligatoria") @ContrasenaSegura String password,
             @NotBlank(message = "Confirma tu contraseña") String confirmPassword,
-            @jakarta.validation.constraints.Pattern(regexp = "^$|^\\+[1-9]\\d{7,14}$", message = "Usa formato internacional, por ejemplo +525512345678") String recoveryPhone) {}
+            @NotBlank(message = "El teléfono es obligatorio")
+            @jakarta.validation.constraints.Pattern(regexp = "^\\+[1-9]\\d{7,14}$", message = "Usa formato internacional, por ejemplo +525512345678") String recoveryPhone) {}
 
     public record ForgotRequest(
             @NotBlank(message = "El correo es obligatorio") @Email(message = "Ingresa un correo válido") String email,
