@@ -13,7 +13,16 @@ public enum Permiso {
     VEHICULOS_CONSULTAR("Consultar vehículos"),
     VEHICULOS_REGISTRAR("Registrar vehículos"),
     VEHICULOS_EDITAR("Editar y corregir vehículos"),
-    VEHICULOS_DESACTIVAR("Desactivar y reactivar vehículos");
+    VEHICULOS_DESACTIVAR("Desactivar y reactivar vehículos"),
+    ORDENES_CONSULTAR("Consultar órdenes de reparación"),
+    ORDENES_REGISTRAR("Dar de alta órdenes de reparación"),
+    ORDENES_EDITAR("Corregir datos operativos de la orden"),
+    ORDENES_ASIGNAR("Asignar y reasignar responsables técnicos"),
+    ORDENES_EVIDENCIA("Adjuntar evidencia de la orden"),
+    ORDENES_DIAGNOSTICAR("Registrar dictamen técnico y refacciones"),
+    ORDENES_ENVIAR_DIAGNOSTICO("Confirmar la entrega interna a diagnóstico"),
+    ORDENES_CERRAR("Capturar firmas y generar el cierre en PDF"),
+    ORDENES_CANCELAR("Cancelar órdenes de reparación");
 
     private final String descripcion;
 

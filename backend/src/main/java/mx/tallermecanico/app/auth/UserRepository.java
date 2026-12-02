@@ -14,4 +14,7 @@ public interface UserRepository extends JpaRepository<UserAccount, Long> {
 
     @Query("select count(u) from UserAccount u join u.rol r where u.enabled = true and :permiso member of r.permisos")
     long contarActivosConPermiso(Permiso permiso);
+
+    @Query("select u from UserAccount u join u.rol r where u.enabled = true and :permiso member of r.permisos order by u.fullName asc")
+    List<UserAccount> activosConPermiso(Permiso permiso);
 }

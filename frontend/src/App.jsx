@@ -8,6 +8,8 @@ import ResetPassword from './pages/ResetPassword.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Clientes from './pages/Clientes.jsx';
 import Vehiculos from './pages/Vehiculos.jsx';
+import Ordenes from './pages/Ordenes.jsx';
+import OrdenDetalle from './pages/OrdenDetalle.jsx';
 import Talleres from './pages/Talleres.jsx';
 import Historial from './pages/Historial.jsx';
 import Usuarios from './pages/Usuarios.jsx';
@@ -138,6 +140,22 @@ export default function App() {
         element={
           <RutaPrivada permiso="VEHICULOS_CONSULTAR">
             <Historial />
+          </RutaPrivada>
+        }
+      />
+      <Route
+        path="/ordenes"
+        element={
+          <RutaPrivada permiso="ORDENES_CONSULTAR">
+            <Ordenes />
+          </RutaPrivada>
+        }
+      />
+      <Route
+        path="/ordenes/:id"
+        element={
+          <RutaPrivada permiso="ORDENES_CONSULTAR">
+            <OrdenDetalle />
           </RutaPrivada>
         }
       />
