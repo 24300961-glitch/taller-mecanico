@@ -171,7 +171,7 @@ public class OrdenController {
 
     @PostMapping("/{id}/enviar-diagnostico")
     @PreAuthorize("hasAuthority('ORDENES_ENVIAR_DIAGNOSTICO')")
-    /** Confirma la entrega interna a diagnóstico.
+    /** Confirma la entrega interna a diagnóstico (requiere recepción completa, evidencia de ingreso y responsable).
      * @param id identificador de la orden
      * @param principal usuario autenticado
      * @return orden actualizada y mensaje

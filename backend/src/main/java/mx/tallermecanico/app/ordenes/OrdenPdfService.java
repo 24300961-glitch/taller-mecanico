@@ -7,6 +7,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -24,36 +29,45 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-/** Genera el PDF formal de cierre de una orden con costos, IVA y las firmas estampadas.
+import javax.imageio.ImageIO;
+
+/** Genera el PDF formal de cierre de una orden con costos, IVA, evidencia fotográfica y firmas estampadas.
  * <p>El documento se construye con un escritor PDF mínimo propio (tipo 1 / Helvetica, sin dependencias
- * externas) e incrusta las firmas como imágenes JPEG (filtro DCTDecode). Se guarda fuera de MySQL, en la
- * subcarpeta {@code cierres} del almacenamiento de órdenes, quedando inmutable en el historial del vehículo.
+ * externas) e incrusta las firmas y las fotografías de evidencia como imágenes JPEG (filtro DCTDecode).
+ * Se guarda fuera de MySQL, en la subcarpeta {@code cierres} del almacenamiento de órdenes, quedando
+ * inmutable en el historial del vehículo junto con sus fotografías asociadas.
  */
 @Component
 public class OrdenPdfService {
     private static final Logger log = LoggerFactory.getLogger(OrdenPdfService.class);
     private static final String RUTA_PUBLICA = "/storage/ordenes/cierres/";
     private static final DateTimeFormatter FECHA = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
+    private static final int ANCHO_MINIATURA = 700;
 
     private final Path storage;
     private final OrdenFirmaStorage firmas;
+    private final OrdenEvidenciaStorage evidencia;
 
     /** Inicializa la carpeta de PDFs de cierre.
      * @param storage raíz configurable de almacenamiento de órdenes
      * @param firmas almacenamiento de firmas para leer las imágenes estampadas
+     * @param evidencia almacenamiento de evidencia para leer las fotografías del folio
      */
-    public OrdenPdfService(@Value("${app.ordenes.storage:storage/ordenes}") String storage, OrdenFirmaStorage firmas) {
+    public OrdenPdfService(@Value("${app.ordenes.storage:storage/ordenes}") String storage, OrdenFirmaStorage firmas,
+                           OrdenEvidenciaStorage evidencia) {
         this.storage = Path.of(storage).toAbsolutePath().normalize().resolve("cierres");
         this.firmas = firmas;
+        this.evidencia = evidencia;
     }
 
     /** Construye el PDF de cierre de una orden diagnósticada.
      * @param orden orden a documentar
      * @param refacciones renglones de refacción del dictamen
+     * @param evidencias fotografías de evidencia vinculadas al folio; puede ser null o vacía
      * @return ruta pública `/storage/ordenes/cierres/&lt;folio&gt;.pdf`
      * @throws NegocioException si el PDF no puede escribirse
      */
-    public String generar(OrdenReparacion orden, List<OrdenRefaccion> refacciones) {
+    public String generar(OrdenReparacion orden, List<OrdenRefaccion> refacciones, List<OrdenEvidencia> evidencias) {
         String nombre = archivo(orden.getFolio());
         Path destino = storage.resolve(nombre).normalize();
         if (!destino.startsWith(storage)) {
@@ -61,7 +75,7 @@ public class OrdenPdfService {
         }
         try {
             Files.createDirectories(storage);
-            byte[] pdf = documento(orden, refacciones);
+            byte[] pdf = documento(orden, refacciones, evidencias);
             Files.write(destino, pdf, StandardOpenOption.CREATE,
                     StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE);
             return RUTA_PUBLICA + nombre;
@@ -85,9 +99,10 @@ public class OrdenPdfService {
     /** Compone el documento completo de la orden.
      * @param orden orden documentada
      * @param refacciones refacciones del dictamen
+     * @param evidencias fotografías de evidencia del folio; puede ser null
      * @return bytes del PDF listo para escribir en disco
      */
-    private byte[] documento(OrdenReparacion orden, List<OrdenRefaccion> refacciones) {
+    private byte[] documento(OrdenReparacion orden, List<OrdenRefaccion> refacciones, List<OrdenEvidencia> evidencias) {
         Lienzo doc = new Lienzo();
         doc.titulo("Orden de reparación");
         doc.centrado("Folio: " + orden.getFolio() + "   ·   Estado: " + orden.getEstado().getEtiqueta()
@@ -117,6 +132,15 @@ public class OrdenPdfService {
         doc.seccion("Dictamen técnico");
         doc.linea(texto(orden.getDictamen()), false, 10);
 
+        doc.seccion("Evidencia fotográfica vinculada al folio");
+        List<Lienzo.Foto> fotos = miniaturas(evidencias);
+        if (fotos.isEmpty()) {
+            doc.linea("Sin evidencia fotográfica registrada.", false, 9);
+        } else {
+            doc.linea("Fotografías de ingreso y diagnóstico asociadas a la orden " + orden.getFolio() + ".", false, 9);
+            doc.fotos(fotos);
+        }
+
         doc.seccion("Refacciones y mano de obra");
         doc.tablaRefacciones(refacciones);
         doc.totales(orden);
@@ -132,6 +156,57 @@ public class OrdenPdfService {
     private byte[] leerFirma(String rutaPublica) {
         return firmas.leer(rutaPublica);
     }
+
+    /** Convierte cada evidencia legible en una miniatura JPEG para incrustarla en el PDF.
+     * Los formatos que ImageIO no puede decodificar (p. ej. WebP) se omiten.
+     * @param evidencias fotografías del folio; puede ser null
+     * @return miniaturas listas para dibujar, en orden de captura
+     */
+    private List<Lienzo.Foto> miniaturas(List<OrdenEvidencia> evidencias) {
+        List<Lienzo.Foto> fotos = new ArrayList<>();
+        if (evidencias == null) return fotos;
+        for (OrdenEvidencia ev : evidencias) {
+            byte[] original = evidencia.leer(ev.getRuta());
+            Mini mini = original == null ? null : miniatura(original);
+            if (mini == null) {
+                log.warn("[Órdenes] Evidencia {} no incrustable en el PDF.", ev.getRuta());
+                continue;
+            }
+            String pie = ev.getTipo().name() + " · " + fecha(ev.getCreatedAt());
+            fotos.add(new Lienzo.Foto(mini.bytes(), mini.ancho(), mini.alto(), pie));
+        }
+        return fotos;
+    }
+
+    /** Reduce una imagen a una miniatura JPEG (máx. 700 px de ancho) sobre fondo blanco.
+     * @param original bytes de la imagen original (JPG, PNG u otro formato soportado)
+     * @return miniatura JPEG o null si no puede decodificarse
+     */
+    private static Mini miniatura(byte[] original) {
+        try {
+            BufferedImage origen = ImageIO.read(new ByteArrayInputStream(original));
+            if (origen == null) return null;
+            double escala = origen.getWidth() <= ANCHO_MINIATURA
+                    ? 1.0 : (double) ANCHO_MINIATURA / origen.getWidth();
+            int ancho = Math.max(1, (int) Math.round(origen.getWidth() * escala));
+            int alto = Math.max(1, (int) Math.round(origen.getHeight() * escala));
+            BufferedImage salida = new BufferedImage(ancho, alto, BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = salida.createGraphics();
+            g.setColor(Color.WHITE);
+            g.fillRect(0, 0, ancho, alto);
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.drawImage(origen, 0, 0, ancho, alto, null);
+            g.dispose();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            return ImageIO.write(salida, "jpg", out) ? new Mini(out.toByteArray(), ancho, alto) : null;
+        } catch (IOException e) {
+            log.warn("[Órdenes] No se pudo convertir la evidencia para el PDF: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    /** Miniatura JPEG con sus dimensiones. */
+    private record Mini(byte[] bytes, int ancho, int alto) {}
 
     private static String texto(Object valor) {
         return valor == null || String.valueOf(valor).isBlank() ? "—" : String.valueOf(valor);
@@ -313,6 +388,37 @@ public class OrdenPdfService {
             y -= 14;
             dibujar("De conformidad con el trabajo realizado y los importes totales expresados en este documento.", IZQ, y, false, 8);
             y -= 12;
+        }
+
+        /** Fotografía incrustable con sus dimensiones y leyenda. */
+        record Foto(byte[] bytes, int ancho, int alto, String pie) {}
+
+        /** Dibuja la cuadrícula de evidencia fotográfica en dos columnas con su recuadro y leyenda.
+         * @param fotos miniaturas JPEG ya convertidas, en orden de captura
+         */
+        void fotos(List<Foto> fotos) {
+            double anchoCaja = 250d;
+            double altoCaja = 148d;
+            double hueco = 16d;
+            for (int i = 0; i < fotos.size(); i += 2) {
+                salto(altoCaja + 30);
+                double top = y;
+                for (int j = i; j < Math.min(i + 2, fotos.size()); j++) {
+                    Foto f = fotos.get(j);
+                    double x = j % 2 == 0 ? IZQ : IZQ + anchoCaja + hueco;
+                    actual.append(num(x)).append(' ').append(num(top - altoCaja)).append(' ')
+                            .append(num(anchoCaja)).append(' ').append(num(altoCaja)).append(" re S\n");
+                    double escala = Math.min(anchoCaja / f.ancho(), altoCaja / f.alto());
+                    double ancho = f.ancho() * escala;
+                    double alto = f.alto() * escala;
+                    int idx = registrarImagen(f.bytes());
+                    if (idx >= 0) {
+                        colocarImagen(idx, x + (anchoCaja - ancho) / 2, top - (altoCaja - alto) / 2 - alto, ancho, alto);
+                    }
+                    dibujar(recortar(f.pie(), 46), x + 2, top - altoCaja - 12, false, 8);
+                }
+                y = top - altoCaja - 26;
+            }
         }
 
         private void derecha(String txt, double xDerecha, double y, boolean negrita, double tamano) {

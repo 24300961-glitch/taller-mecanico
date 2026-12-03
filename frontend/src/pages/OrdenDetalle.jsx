@@ -318,7 +318,12 @@ export default function OrdenDetalle() {
         )}
         {P.editar && activa && <button type="button" className="btn btn-outline-primary btn-sm" onClick={abrirOperativos}>Corregir datos operativos</button>}
         {P.enviar && orden.estado === 'RECIBIDA' && (
-          <button type="button" className="btn btn-accent btn-sm" onClick={enviarDiagnostico}>Enviar a diagnóstico</button>
+          <div className="col-auto">
+            <button type="button" className="btn btn-accent btn-sm" onClick={enviarDiagnostico}>Enviar a diagnóstico</button>
+            {(orden.evidencias || []).filter((ev) => ev.tipo === 'INGRESO').length === 0 && (
+              <div className="form-text text-warning mb-0">Requiere al menos una fotografía de ingreso.</div>
+            )}
+          </div>
         )}
         {P.cancelar && orden.estado === 'RECIBIDA' && (
           <button type="button" className="btn btn-outline-danger btn-sm" onClick={() => { setMotivo(''); setErrorMotivo(''); cancelM.limpiar(); setModalCancelar(true); }}>

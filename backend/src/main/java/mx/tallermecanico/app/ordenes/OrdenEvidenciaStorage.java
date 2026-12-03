@@ -115,4 +115,20 @@ public class OrdenEvidenciaStorage {
         if (!candidate.startsWith(storage)) return null;
         return candidate;
     }
+
+    /** Lee los bytes de una evidencia a partir de su ruta pública, para incrustarla en el PDF de cierre.
+     * @param rutaPublica ruta `/storage/ordenes/&lt;uuid&gt;.&lt;ext&gt;`
+     * @return bytes de la imagen o null si la ruta no es válida o el archivo no existe
+     */
+    public byte[] leer(String rutaPublica) {
+        if (rutaPublica == null || !rutaPublica.startsWith(RUTA_PUBLICA)) return null;
+        Path ruta = recurso(rutaPublica.substring(RUTA_PUBLICA.length()));
+        if (ruta == null) return null;
+        try {
+            return Files.isRegularFile(ruta) ? Files.readAllBytes(ruta) : null;
+        } catch (IOException e) {
+            log.warn("[Órdenes] No se pudo leer la evidencia {}: {}", rutaPublica, e.getMessage());
+            return null;
+        }
+    }
 }

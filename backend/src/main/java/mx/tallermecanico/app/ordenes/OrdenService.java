@@ -311,7 +311,7 @@ public class OrdenService {
      * @param id identificador de la orden
      * @param email correo del usuario autenticado
      * @return vista de la orden actualizada
-     * @throws NegocioException si la recepción está incompleta o no hay responsable asignado
+     * @throws NegocioException si falta evidencia fotográfica mínima, la recepción está incompleta o no hay responsable asignado
      */
     @Transactional
     public Map<String, Object> enviarDiagnostico(Long id, String email) {
@@ -323,6 +323,11 @@ public class OrdenService {
             throw new NegocioException(HttpStatus.CONFLICT,
                     "Completa la recepción (kilometraje, combustible y síntomas) antes de enviarla a diagnóstico.",
                     Map.of("codigo", "RECEPCION_INCOMPLETA"));
+        }
+        if (evidencias.countByOrdenIdAndTipo(orden.getId(), OrdenEvidencia.Tipo.INGRESO) < 1) {
+            throw new NegocioException(HttpStatus.CONFLICT,
+                    "Adjunta al menos una fotografía de ingreso antes de enviar la orden a diagnóstico.",
+                    Map.of("codigo", "SIN_EVIDENCIA"));
         }
         if (orden.getTecnico() == null) {
             throw new NegocioException(HttpStatus.CONFLICT,
@@ -427,7 +432,8 @@ public class OrdenService {
         // Sella la fecha y hora exacta de cada firma antes de componer el PDF.
         orden.registrarFirmas(nombreCliente, rutaCliente, ahora, nombreTaller, rutaTaller, ahora);
         List<OrdenRefaccion> renglones = refacciones.findByOrdenIdOrderByIdAsc(orden.getId());
-        String pdfPath = pdf.generar(orden, renglones);
+        List<OrdenEvidencia> fotos = evidencias.findByOrdenIdOrderByIdAsc(orden.getId());
+        String pdfPath = pdf.generar(orden, renglones, fotos);
         orden.actualizarOperativos(orden.getKilometraje(), orden.getNivelCombustible(), orden.getSintomas(),
                 orden.getFechaSalidaEstimada(), ahora, orden.isRecepcionCompleta());
         orden.finalizar(pdfPath, ahora);

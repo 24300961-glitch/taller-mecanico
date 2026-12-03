@@ -14,7 +14,7 @@ const VACIO = {
 
 export default function Ordenes() {
   const { tienePermiso } = useAuth();
-  const P = { registrar: tienePermiso('ORDENES_REGISTRAR') };
+  const P = { registrar: tienePermiso('ORDENES_REGISTRAR'), evidencia: tienePermiso('ORDENES_EVIDENCIA') };
   const [q, setQ] = useState('');
   const [estado, setEstado] = useState('');
   const [pagina, setPagina] = useState(0);
@@ -31,6 +31,8 @@ export default function Ordenes() {
   const [talleres, setTalleres] = useState([]);
   const [vehiculos, setVehiculos] = useState([]);
   const [guardando, setGuardando] = useState(false);
+  const [fotos, setFotos] = useState([]);
+  const fotosRef = useRef(null);
   const modalM = useAlerta();
 
   const [propTexto, setPropTexto] = useState('');
@@ -106,6 +108,8 @@ export default function Ordenes() {
   const abrirAlta = async () => {
     setForm({ ...VACIO, fechaEntrada: ahoraLocal() });
     setErrores({});
+    setFotos([]);
+    if (fotosRef.current) fotosRef.current.value = '';
     modalM.limpiar();
     setPropTexto('');
     setSugerencias([]);
@@ -141,6 +145,11 @@ export default function Ordenes() {
     if (!form.fechaEntrada) e.fechaEntrada = 'Registra la fecha y hora de entrada.';
     if (form.kilometraje !== '' && (!/^\d+$/.test(form.kilometraje) || Number(form.kilometraje) < 0))
       e.kilometraje = 'El kilometraje debe ser un entero mayor o igual a cero.';
+    const invalida = fotos.find((f) => {
+      const ext = (f.name.split('.').pop() || '').toLowerCase();
+      return !['jpg', 'jpeg', 'png', 'webp'].includes(ext) || f.size > 15 * 1024 * 1024;
+    });
+    if (invalida) e.fotos = 'Cada fotografía debe ser JPG, PNG o WebP de hasta 15 MB.';
     setErrores(e);
     if (!form.clienteId) setErrorProp('Elige un cliente de la lista.');
     if (Object.keys(e).length > 0) {
@@ -162,9 +171,26 @@ export default function Ordenes() {
         sintomas: form.sintomas.trim() || null,
       };
       const r = await api('/api/ordenes', { method: 'POST', body: datos });
+      // Las fotografías iniciales se adjuntan como evidencia de ingreso solo si el alta terminó bien.
+      let fallidas = 0;
+      if (fotos.length > 0 && r.id && P.evidencia) {
+        for (const f of fotos) {
+          try {
+            const fd = new FormData();
+            fd.append('tipo', 'INGRESO');
+            fd.append('archivo', f);
+            await api(`/api/ordenes/${r.id}/evidencias`, { method: 'POST', body: fd });
+          } catch {
+            fallidas += 1;
+          }
+        }
+      }
+      const mensaje = fallidas > 0
+        ? `${r.message} No se pudieron adjuntar ${fallidas} de ${fotos.length} fotografía(s).`
+        : r.message;
       setModal(false);
-      push(r.message, true);
-      general.mostrar('success', r.message);
+      push(mensaje, fallidas === 0);
+      general.mostrar(fallidas === 0 ? 'success' : 'warning', mensaje);
       await buscar(0);
     } catch (err) {
       modalM.mostrarError(err);
@@ -375,6 +401,24 @@ export default function Ordenes() {
               <textarea id="ordenSintomas" rows="3" maxLength="1000" className="form-control" placeholder="Describe lo que reporta el cliente" value={form.sintomas} onChange={set('sintomas')} />
             </Campo>
           </div>
+          {P.evidencia && (
+            <div className="col-12">
+              <Campo label="Fotografías iniciales del vehículo" htmlFor="ordenFotos" error={errores.fotos}>
+                <input
+                  id="ordenFotos" ref={fotosRef} type="file" multiple
+                  accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                  className={`form-control${errores.fotos ? ' is-invalid' : ''}`}
+                  onChange={(e) => setFotos(Array.from(e.target.files || []))}
+                />
+                <div className="form-text">
+                  JPG, PNG o WebP de hasta 15 MB cada una. Se adjuntan como evidencia de ingreso; se exige al menos una para enviar a diagnóstico.
+                </div>
+                {fotos.length > 0 && (
+                  <div className="small text-muted">{fotos.length} fotografía(s) seleccionada(s).</div>
+                )}
+              </Campo>
+            </div>
+          )}
         </div>
         <div className="alert alert-info small mb-0">
           La orden se crea en estado <strong>Recibida</strong>. No se permite más de una orden activa por cliente y vehículo el mismo día.
