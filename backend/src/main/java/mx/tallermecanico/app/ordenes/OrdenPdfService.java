@@ -149,7 +149,8 @@ public class OrdenPdfService {
         doc.linea("Documento emitido el " + fecha(orden.getFirmaClienteEn())
                 + ". Las firmas siguientes validan el trabajo realizado y los importes totales.", false, 9);
         doc.firmas(texto(orden.getFirmaCliente()), leerFirma(orden.getFirmaClienteImagen()), fecha(orden.getFirmaClienteEn()),
-                texto(orden.getFirmaTaller()), leerFirma(orden.getFirmaTallerImagen()), fecha(orden.getFirmaTallerEn()));
+                texto(orden.getFirmaTaller()), leerFirma(orden.getFirmaTallerImagen()), fecha(orden.getFirmaTallerEn()),
+                texto(orden.getNombreAdministrador()));
         return doc.pdf();
     }
 
@@ -351,29 +352,44 @@ public class OrdenPdfService {
         }
 
         /** Dibuja el bloque inferior con las dos firmas estampadas (imagen), su nombre y su sello de tiempo.
+         * Incluye nombres impresos con espacios en blanco para firma física posterior al imprimir.
          * @param cliente nombre impreso del cliente
          * @param imgCliente imagen JPEG de la firma del cliente; puede ser null
          * @param fechaCliente fecha y hora de la firma del cliente
          * @param taller nombre impreso del representante del taller
          * @param imgTaller imagen JPEG de la firma del taller; puede ser null
          * @param fechaTaller fecha y hora de la firma del taller
+         * @param administrador nombre del administrador del sistema para firma física
          */
         void firmas(String cliente, byte[] imgCliente, String fechaCliente,
-                    String taller, byte[] imgTaller, String fechaTaller) {
+                    String taller, byte[] imgTaller, String fechaTaller,
+                    String administrador) {
             espacio(14);
             double mitad = (DER - IZQ) / 2;
             double anchoImg = 170d;
             double altoImg = 52d;
             salto(altoImg + 74);
             double top = y;
-            dibujar("Cliente", IZQ + 24, top, true, 9);
-            dibujar("Representante del taller", IZQ + mitad + 24, top, true, 9);
+
+            // Nombres impresos con espacios para firma física (abajo del costo y presentación)
+            double yNombres = top - altoImg - 30;
+            dibujar("Administrador del sistema", IZQ + 24, yNombres, true, 9);
+            dibujar("Cliente", IZQ + mitad + 24, yNombres, true, 9);
+            double yLineaFisica = yNombres + 14;
+            actual.append(num(IZQ + 24)).append(' ').append(num(yLineaFisica)).append(" m ")
+                    .append(num(IZQ + 24 + 170)).append(' ').append(num(yLineaFisica)).append(" l S\n");
+            actual.append(num(IZQ + mitad + 24)).append(' ').append(num(yLineaFisica)).append(" m ")
+                    .append(num(IZQ + mitad + 24 + 170)).append(' ').append(num(yLineaFisica)).append(" l S\n");
+            dibujar(recortar(administrador, 38), IZQ + 24, yLineaFisica + 8, false, 9);
+            dibujar(recortar(cliente, 38), IZQ + mitad + 24, yLineaFisica + 8, false, 9);
+
+            // Firmas digitales estampadas (si existen)
             double imgTop = top - 12;
             int idxCliente = imgCliente != null ? registrarImagen(imgCliente) : -1;
             int idxTaller = imgTaller != null ? registrarImagen(imgTaller) : -1;
             if (idxCliente >= 0) colocarImagen(idxCliente, IZQ + 24, imgTop - altoImg, anchoImg, altoImg);
             if (idxTaller >= 0) colocarImagen(idxTaller, IZQ + mitad + 24, imgTop - altoImg, anchoImg, altoImg);
-            y = imgTop - altoImg;
+            y = imgTop - altoImg - 60;
             double yLinea = y;
             actual.append(num(IZQ + 24)).append(' ').append(num(yLinea)).append(" m ")
                     .append(num(IZQ + 24 + anchoImg)).append(' ').append(num(yLinea)).append(" l S\n");

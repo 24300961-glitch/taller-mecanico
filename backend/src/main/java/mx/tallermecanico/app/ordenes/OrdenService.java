@@ -415,32 +415,43 @@ public class OrdenService {
             throw new NegocioException(HttpStatus.BAD_REQUEST, "Revisa los campos marcados: hay datos inválidos o incompletos.",
                     Map.of("errores", Map.of(
                             "firmaClienteImagen", "Captura la firma del cliente.",
-                            "firmaTallerImagen", "Captura la firma del taller.")));
+                            "firmaTallerImagen", "Captura la firma del representante del taller.")));
         }
         // El archivo se asocia a la orden únicamente cuando su almacenamiento terminó con éxito.
         String rutaCliente = firmaStorage.guardar(r.firmaClienteImagen(), "cliente");
         String rutaTaller = firmaStorage.guardar(r.firmaTallerImagen(), "taller");
         String nombreCliente = Texto.limpiar(r.firmaCliente());
         String nombreTaller = Texto.limpiar(r.firmaTaller());
+        String nombreAdmin = Texto.limpiar(r.nombreAdministrador());
         if (nombreCliente == null) {
             nombreCliente = orden.getCliente() == null ? "Cliente" : orden.getCliente().getNombreCompleto();
         }
         if (nombreTaller == null) {
             nombreTaller = orden.getTaller() == null ? "Taller" : orden.getTaller().getNombre();
         }
+        if (nombreAdmin == null) {
+            nombreAdmin = "Administrador del sistema";
+        }
         Instant ahora = Instant.now();
         // Sella la fecha y hora exacta de cada firma antes de componer el PDF.
         orden.registrarFirmas(nombreCliente, rutaCliente, ahora, nombreTaller, rutaTaller, ahora);
+        // Guarda el nombre del administrador para la firma física en el PDF.
+        orden.setNombreAdministrador(nombreAdmin);
         List<OrdenRefaccion> renglones = refacciones.findByOrdenIdOrderByIdAsc(orden.getId());
         List<OrdenEvidencia> fotos = evidencias.findByOrdenIdOrderByIdAsc(orden.getId());
         String pdfPath = pdf.generar(orden, renglones, fotos);
+        // El PDF generado se registra como evidencia para comprobar que se firmó.
+        evidencias.save(new OrdenEvidencia(orden, OrdenEvidencia.Tipo.DIAGNOSTICO,
+                pdfPath, "cierre-" + orden.getFolio() + ".pdf", "application/pdf", null));
+        registrarBitacora(orden, OrdenBitacora.Tipo.EVIDENCIA, orden.getEstado().name(), orden.getEstado().name(),
+                "PDF de cierre registrado como evidencia de firma");
         orden.actualizarOperativos(orden.getKilometraje(), orden.getNivelCombustible(), orden.getSintomas(),
                 orden.getFechaSalidaEstimada(), ahora, orden.isRecepcionCompleta());
         orden.finalizar(pdfPath, ahora);
         ordenes.save(orden);
         registrarHistorialVehiculo(orden);
         registrarBitacora(orden, OrdenBitacora.Tipo.CIERRE, EstadoOrden.DIAGNOSTICADA.name(),
-                EstadoOrden.FINALIZADA.name(), "Cierre con firmas del cliente y del taller, y PDF generado");
+                EstadoOrden.FINALIZADA.name(), "Cierre con firmas del cliente y del taller, PDF generado y subido como evidencia");
         audit.record("ORDEN_REPARACION", orden.getId(), "ORDEN_CERRADA", "folio=" + orden.getFolio() + " pdf=" + pdfPath);
         return vistaDetalle(orden);
     }

@@ -52,7 +52,7 @@ export default function OrdenDetalle() {
   const [dictBusy, setDictBusy] = useState(false);
   const dictM = useAlerta();
 
-  const [firmas, setFirmas] = useState({ firmaCliente: '', firmaClienteImagen: '', firmaTaller: '', firmaTallerImagen: '' });
+  const [firmas, setFirmas] = useState({ firmaCliente: '', firmaClienteImagen: '', firmaTaller: '', firmaTallerImagen: '', nombreAdministrador: '' });
   const [firmasErrores, setFirmasErrores] = useState({});
   const [cierreBusy, setCierreBusy] = useState(false);
   const cierreM = useAlerta();
@@ -80,6 +80,7 @@ export default function OrdenDetalle() {
         firmaClienteImagen: f.firmaClienteImagen,
         firmaTaller: data.firmaTaller || '',
         firmaTallerImagen: f.firmaTallerImagen,
+        nombreAdministrador: data.nombreAdministrador || '',
       }));
       setEvTipo(data.estado === 'RECIBIDA' ? 'INGRESO' : 'DIAGNOSTICO');
     } catch (e) {
@@ -250,6 +251,7 @@ export default function OrdenDetalle() {
           firmaClienteImagen: firmas.firmaClienteImagen,
           firmaTaller: firmas.firmaTaller.trim() || null,
           firmaTallerImagen: firmas.firmaTallerImagen,
+          nombreAdministrador: firmas.nombreAdministrador.trim() || null,
         },
       });
       push('Orden cerrada. El PDF quedó en el historial del vehículo.', true);
@@ -600,6 +602,14 @@ export default function OrdenDetalle() {
                     <label className="form-label">Firma del taller *</label>
                     <FirmaCanvas valor={firmas.firmaTallerImagen} onChange={(dataUrl) => setFirmas((f) => ({ ...f, firmaTallerImagen: dataUrl }))} />
                     {firmasErrores.firmaTallerImagen && <div className="invalid-feedback d-block">{firmasErrores.firmaTallerImagen}</div>}
+                  </div>
+                  <div className="col-md-6">
+                    <Campo label="Nombre del administrador del sistema" htmlFor="ordenNombreAdministrador" error={firmasErrores.nombreAdministrador}>
+                      <input id="ordenNombreAdministrador" className={`form-control${firmasErrores.nombreAdministrador ? ' is-invalid' : ''}`} maxLength="500" value={firmas.nombreAdministrador} onChange={(e) => setFirmas((f) => ({ ...f, nombreAdministrador: e.target.value }))} />
+                    </Campo>
+                    <div className="form-text small text-muted">
+                      Se imprimirá en el PDF con espacio en blanco para su firma física.
+                    </div>
                   </div>
                 </div>
                 <div className="text-end">

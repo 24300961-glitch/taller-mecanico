@@ -106,6 +106,10 @@ public class OrdenReparacion {
 
     private Instant firmaTallerEn;
 
+    /** Nombre del administrador del sistema (para firma física en el PDF de cierre). */
+    @Column(length = 500)
+    private String nombreAdministrador;
+
     @Column(length = 500)
     private String pdfPath;
 
@@ -191,6 +195,8 @@ public class OrdenReparacion {
     public String getFirmaTaller() { return firmaTaller; }
     public String getFirmaTallerImagen() { return firmaTallerImagen; }
     public Instant getFirmaTallerEn() { return firmaTallerEn; }
+    public String getNombreAdministrador() { return nombreAdministrador; }
+    public void setNombreAdministrador(String nombreAdministrador) { this.nombreAdministrador = nombreAdministrador; }
     public String getPdfPath() { return pdfPath; }
     public Instant getFinalizadaEn() { return finalizadaEn; }
     public Instant getCanceladaEn() { return canceladaEn; }

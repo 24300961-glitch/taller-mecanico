@@ -109,7 +109,8 @@ public class SecurityConfig {
                                 "/favicon.ico", "/favicon.svg", "/index.html").permitAll()
                         .requestMatchers("/api/auth/register", "/api/auth/forgot-password",
                                 "/api/auth/reset-password", "/api/auth/csrf",
-                                "/api/auth/registro-info", "/api/auth/validar-token").permitAll()
+                                "/api/auth/registro-info", "/api/auth/validar-token",
+                                "/api/auth/login-solicitar-codigo", "/api/auth/login-verificar-codigo").permitAll()
                         .requestMatchers("/h2-console/**").permitAll()
                         .requestMatchers("/css/**", "/js/**", "/images/**", "/assets/**").permitAll()
                         .anyRequest().authenticated()

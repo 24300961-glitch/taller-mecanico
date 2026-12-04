@@ -9,13 +9,17 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import mx.tallermecanico.app.common.Texto;
 import mx.tallermecanico.app.seguridad.SeguridadProperties;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.authentication.WebAuthenticationDetails;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
+import mx.tallermecanico.app.error.NegocioException;
 
 @RestController
 @RequestMapping("/api/auth")
@@ -26,11 +30,16 @@ public class AuthController {
     private final AuthService auth;
     private final UserRepository users;
     private final SeguridadProperties seguridad;
+    private final RateLimitService rateLimit;
+    private final CodigoAccesoService codigosAcceso;
 
-    public AuthController(AuthService auth, UserRepository users, SeguridadProperties seguridad) {
+    public AuthController(AuthService auth, UserRepository users, SeguridadProperties seguridad,
+                          RateLimitService rateLimit, CodigoAccesoService codigosAcceso) {
         this.auth = auth;
         this.users = users;
         this.seguridad = seguridad;
+        this.rateLimit = rateLimit;
+        this.codigosAcceso = codigosAcceso;
     }
 
     public record RegisterRequest(
@@ -148,4 +157,91 @@ public class AuthController {
         return Map.of("message", "Contraseña actualizada. Inicia sesión con tu nueva contraseña.",
                 "redirect", "/login?reset=true");
     }
+
+    // ------------------------------------------------------------------ Acceso sin contraseña (OTP)
+
+    /** Solicita un código de acceso de un solo uso para el correo indicado.
+     * El código se envía por correo y permite iniciar sesión sin contraseña.
+     * Aplica rate limiting: máximo 5 solicitudes por correo antes de bloquear.
+     * @param r correo del solicitante
+     * @param request petición HTTP para obtener la IP y aplicar rate limiting
+     * @return mensaje indicando que el código se envió
+     * @throws NegocioException 423 cuando el acceso está bloqueado por rate limiting
+     */
+    @PostMapping("/login-solicitar-codigo")
+    @ResponseStatus(HttpStatus.OK)
+    public Map<String, String> solicitarCodigoAcceso(@Valid @RequestBody ForgotRequest r, HttpServletRequest request) {
+        String identificador = Texto.correo(r.email());
+        String ip = request.getRemoteAddr();
+        rateLimit.verificarAcceso(identificador, "EMAIL");
+        rateLimit.verificarAcceso(ip, "IP");
+        try {
+            codigosAcceso.solicitarCodigo(identificador);
+            rateLimit.limpiar(identificador, "EMAIL");
+            rateLimit.limpiar(ip, "IP");
+            return Map.of("message", "Se envió un código de acceso a " + identificador
+                    + ". Revisa tu correo e ingrésalo para continuar.",
+                    "redirect", "/login?codigo=enviado");
+        } catch (NegocioException ex) {
+            if (ex.getStatus() == HttpStatus.OK) {
+                // Modo sin servidor SMTP: el código viene en el mensaje para pruebas locales.
+                return Map.of("message", ex.getMessage(),
+                        "redirect", "/login?codigo=enviado");
+            }
+            rateLimit.registrarFallido(identificador, "EMAIL");
+            rateLimit.registrarFallido(ip, "IP");
+            throw ex;
+        }
+    }
+
+    /** Verifica un código de acceso de un solo uso y crea la sesión del usuario.
+     * En lugar de contraseña, valida el código OTP enviado al correo.
+     * @param r correo y código de acceso
+     * @param request petición HTTP para asociar la sesión y aplicar rate limiting
+     * @return mensaje de éxito y redirección al dashboard
+     * @throws NegocioException 400 cuando el código es inválido o expirado; 423 cuando está bloqueado
+     */
+    @PostMapping("/login-verificar-codigo")
+    @ResponseStatus(HttpStatus.OK)
+    public Map<String, String> verificarCodigoAcceso(@Valid @RequestBody CodigoAccesoRequest r, HttpServletRequest request) {
+        String identificador = Texto.correo(r.correo());
+        String ip = request.getRemoteAddr();
+        rateLimit.verificarAcceso(identificador, "EMAIL");
+        rateLimit.verificarAcceso(ip, "IP");
+        try {
+            boolean valido = codigosAcceso.verificarCodigo(identificador, r.codigo());
+            if (!valido) {
+                throw new NegocioException(HttpStatus.BAD_REQUEST, "Código de acceso inválido.");
+            }
+            UserAccount u = users.findByEmail(identificador)
+                    .orElseThrow(() -> new NegocioException(HttpStatus.NOT_FOUND, "Cuenta no encontrada."));
+            if (!u.isEnabled()) {
+                throw new NegocioException(HttpStatus.FORBIDDEN, "Tu cuenta está desactivada. Contacta al administrador.");
+            }
+            // Crear autenticación y establecer en el contexto de seguridad.
+            var autoridades = java.util.List.of(
+                    new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_" + u.getRol().getClave()));
+            u.getRol().getPermisos().forEach(p ->
+                    autoridades.add(new org.springframework.security.core.authority.SimpleGrantedAuthority(p.name())));
+            var authToken = new UsernamePasswordAuthenticationToken(u.getEmail(), null, autoridades);
+            authToken.setDetails(new WebAuthenticationDetails(request));
+            SecurityContextHolder.getContext().setAuthentication(authToken);
+            u.touchLastLogin();
+            users.save(u);
+            rateLimit.limpiar(identificador, "EMAIL");
+            rateLimit.limpiar(ip, "IP");
+            return Map.of("message", "Acceso verificado correctamente.",
+                    "redirect", "/dashboard");
+        } catch (NegocioException ex) {
+            rateLimit.registrarFallido(identificador, "EMAIL");
+            rateLimit.registrarFallido(ip, "IP");
+            throw ex;
+        }
+    }
+
+    /** Datos de solicitud de código de acceso por correo. */
+    public record CodigoAccesoRequest(
+            @NotBlank(message = "El correo es obligatorio") @Email(message = "Ingresa un correo válido") String correo,
+            @NotBlank(message = "El código es obligatorio")
+            @Pattern(regexp = "^\\d{6}$", message = "El código debe tener 6 dígitos numéricos") String codigo) {}
 }

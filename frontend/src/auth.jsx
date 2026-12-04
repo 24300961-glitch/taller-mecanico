@@ -9,7 +9,6 @@ export function AuthProvider({ children }) {
 
   const refrescar = useCallback(async () => {
     try {
-      // Sin redirección automática: en páginas públicas el 401 es normal (sin sesión).
       const data = await api('/api/auth/me', { redirigir401: false });
       setMe(data);
       return data;
@@ -44,6 +43,49 @@ export function AuthProvider({ children }) {
     return { ok: false, mensaje: 'Correo o contraseña incorrectos. Verifica tus datos e inténtalo de nuevo.' };
   }, [refrescar]);
 
+  /** Solicita un código de acceso de un solo uso (OTP) para el correo indicado. */
+  const solicitarCodigoAcceso = useCallback(async (correo) => {
+    const t = await csrf();
+    const res = await fetch('/api/auth/login-solicitar-codigo', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        [t.header]: t.token,
+      },
+      body: JSON.stringify({ correo }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || 'No se pudo enviar el código de acceso.');
+    }
+    return await res.json();
+  }, []);
+
+  /** Verifica un código de acceso de un solo uso y crea la sesión. */
+  const verificarCodigoAcceso = useCallback(async (correo, codigo) => {
+    const t = await csrf();
+    const res = await fetch('/api/auth/login-verificar-codigo', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        [t.header]: t.token,
+      },
+      body: JSON.stringify({ correo, codigo }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || 'Código de acceso inválido.');
+    }
+    const data = await res.json();
+    olvidarCsrf();
+    const me = await refrescar();
+    return { ok: true, me, ...data };
+  }, [refrescar]);
+
   const logout = useCallback(async () => {
     try {
       const t = await csrf();
@@ -67,7 +109,7 @@ export function AuthProvider({ children }) {
   );
 
   return (
-    <AuthContext.Provider value={{ me, cargando, refrescar, login, logout, tienePermiso }}>
+    <AuthContext.Provider value={{ me, cargando, refrescar, login, logout, solicitarCodigoAcceso, verificarCodigoAcceso, tienePermiso }}>
       {children}
     </AuthContext.Provider>
   );

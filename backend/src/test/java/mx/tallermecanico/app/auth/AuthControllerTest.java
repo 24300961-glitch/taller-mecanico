@@ -1,5 +1,6 @@
 package mx.tallermecanico.app.auth;
 
+import mx.tallermecanico.app.error.NegocioException;
 import mx.tallermecanico.app.seguridad.SeguridadProperties;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -20,9 +21,11 @@ class AuthControllerTest {
     @Mock AuthService auth;
     @Mock UserRepository users;
     @Mock SeguridadProperties seguridad;
+    @Mock RateLimitService rateLimit;
+    @Mock CodigoAccesoService codigosAcceso;
 
     private AuthController controlador() {
-        return new AuthController(auth, users, seguridad);
+        return new AuthController(auth, users, seguridad, rateLimit, codigosAcceso);
     }
 
     @Test

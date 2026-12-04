@@ -200,13 +200,13 @@ public class OrdenController {
     @PreAuthorize("hasAuthority('ORDENES_CERRAR')")
     /** Captura las firmas, genera el PDF y finaliza la orden.
      * @param id identificador de la orden
-     * @param r firma del cliente y del taller
+     * @param r firma del cliente y del taller, nombre del administrador
      * @param principal usuario autenticado
      * @return orden finalizada y mensaje
      */
     public Map<String, Object> cerrar(@PathVariable Long id, @Valid @RequestBody CierreRequest r, Principal principal) {
         Map<String, Object> m = new LinkedHashMap<>(service.cerrar(id, r, principal.getName()));
-        m.put("message", "Orden cerrada correctamente. El PDF quedó en el historial del vehículo.");
+        m.put("message", "Orden cerrada correctamente. El PDF de cierre quedó en el historial del vehículo como evidencia de firma.");
         return m;
     }
 
