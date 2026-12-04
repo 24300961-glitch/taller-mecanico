@@ -52,6 +52,7 @@ class ClienteControllerWebTest {
     @MockitoBean ClienteService service;
     @MockitoBean UserRepository users;
     @MockitoBean RateLimitService rateLimit;
+    @MockitoBean mx.tallermecanico.app.auth.CodigoRespaldoService codigosRespaldo;
     @MockitoBean JdbcOperations jdbcOperations;
     @MockitoBean AuditService audit;
     @MockitoBean StrategyAuthenticationProvider provider;

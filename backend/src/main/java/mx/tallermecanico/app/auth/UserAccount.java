@@ -40,6 +40,9 @@ public class UserAccount {
     @Column(nullable = false)
     private boolean enabled = true;
 
+    @Column(name = "backup_code_mfa_enabled", nullable = false)
+    private boolean backupCodeMfaEnabled;
+
     private Instant lastLoginAt;
 
     @CreatedDate
@@ -87,6 +90,8 @@ public class UserAccount {
     public boolean isRecoveryPhoneVerified() { return recoveryPhoneVerified; }
     public Rol getRol() { return rol; }
     public boolean isEnabled() { return enabled; }
+    public boolean isBackupCodeMfaEnabled() { return backupCodeMfaEnabled; }
+    public void setBackupCodeMfaEnabled(boolean enabled) { this.backupCodeMfaEnabled = enabled; }
     public Instant getLastLoginAt() { return lastLoginAt; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }

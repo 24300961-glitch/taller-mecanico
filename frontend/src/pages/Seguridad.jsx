@@ -1,11 +1,14 @@
 import { useState } from 'react';
 import Layout from '../components/Layout.jsx';
 import { registrarPasskey } from '../webauthn.js';
+import { useAuth } from '../auth.jsx';
 
 export default function Seguridad() {
   const [nombre, setNombre] = useState('Windows Hello');
   const [cargando, setCargando] = useState(false);
   const [mensaje, setMensaje] = useState(null);
+  const [codigos, setCodigos] = useState([]);
+  const { generarCodigosRespaldo } = useAuth();
 
   const registrar = async (ev) => {
     ev.preventDefault();
@@ -21,9 +24,22 @@ export default function Seguridad() {
     }
   };
 
+  const generarRespaldo = async () => {
+    setCargando(true); setMensaje(null);
+    try { setCodigos(await generarCodigosRespaldo()); setMensaje({ tipo: 'success', texto: 'Guarda los códigos ahora; solo se muestran una vez.' }); }
+    catch (error) { setMensaje({ tipo: 'danger', texto: error.message }); }
+    finally { setCargando(false); }
+  };
+
   return (
     <Layout titulo="Seguridad" subtitulo="Métodos de inicio de sesión">
       <div className="data-card shadow-sm">
+        <div className="p-3 p-md-4 border-bottom">
+          <h2 className="h6 fw-bold">Códigos de respaldo</h2>
+          <p>Gratis y sin USB. Después de la contraseña, introduce un código. Cada código se usa una sola vez.</p>
+          <button type="button" className="btn btn-outline-primary" disabled={cargando} onClick={generarRespaldo}>Generar 8 códigos</button>
+          {codigos.length > 0 && <pre className="mt-3 p-3 bg-light border rounded user-select-all">{codigos.join('\n')}</pre>}
+        </div>
         <div className="card-header">
           <h2 className="h6 fw-bold mb-0">Configurar Windows Hello</h2>
         </div>

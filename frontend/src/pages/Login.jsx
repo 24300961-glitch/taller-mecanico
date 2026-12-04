@@ -16,7 +16,7 @@ const AVISOS = {
 };
 
 export default function Login() {
-  const { login, loginConPasskey, solicitarCodigoAcceso, verificarCodigoAcceso } = useAuth();
+  const { login, loginConPasskey, solicitarCodigoAcceso, verificarCodigoAcceso, verificarCodigoRespaldo } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const [modo, setModo] = useState('contrasena'); // 'contrasena' | 'otp'
@@ -24,6 +24,7 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [codigo, setCodigo] = useState('');
   const [codigoEnviado, setCodigoEnviado] = useState(false);
+  const [segundoFactor, setSegundoFactor] = useState(false);
   const [errores, setErrores] = useState({});
   const [ocupado, setOcupado] = useState(false);
   const { alerta, mostrar, mostrarError, limpiar } = useAlerta();
@@ -55,12 +56,19 @@ export default function Login() {
     try {
       const r = await login(email.trim(), password);
       if (r.ok) navigate('/dashboard', { replace: true });
+      else if (r.segundoFactor) setSegundoFactor(true);
       else mostrar('danger', r.mensaje);
     } catch (err) {
       mostrarError(err);
     } finally {
       setOcupado(false);
     }
+  };
+
+  const verificarRespaldo = async (ev) => {
+    ev.preventDefault(); setOcupado(true); limpiar();
+    try { const r = await verificarCodigoRespaldo(codigo); if (r.ok) navigate('/dashboard', { replace: true }); }
+    catch (err) { mostrarError(err); } finally { setOcupado(false); }
   };
 
   const entrarConWindowsHello = async () => {
@@ -110,6 +118,7 @@ export default function Login() {
     try {
       const r = await verificarCodigoAcceso(email.trim(), codigo.trim());
       if (r.ok) navigate('/dashboard', { replace: true });
+      else if (r.segundoFactor) setSegundoFactor(true);
       else mostrar('danger', r.mensaje || 'No se pudo verificar el código.');
     } catch (err) {
       mostrarError(err);
@@ -149,7 +158,15 @@ export default function Login() {
               </div>
             </div>
 
-            {modo === 'contrasena' && (
+            {segundoFactor ? (
+              <form onSubmit={verificarRespaldo}>
+                <label htmlFor="codigoRespaldo" className="form-label">Código de respaldo</label>
+                <input id="codigoRespaldo" className="form-control mb-3" autoComplete="one-time-code" required
+                  value={codigo} onChange={(e) => setCodigo(e.target.value)} placeholder="XXXX-XXXX-XXXX" />
+                <p className="small text-muted">Cada código sirve una sola vez.</p>
+                <BotonCargando type="submit" className="btn btn-login-primary w-100" cargando={ocupado} textoCargando="Verificando...">Verificar e ingresar</BotonCargando>
+              </form>
+            ) : modo === 'contrasena' && (
               <form noValidate onSubmit={enviarContrasena}>
                 <div className="mb-3">
                   <label htmlFor="email" className="form-label">Correo electrónico</label>

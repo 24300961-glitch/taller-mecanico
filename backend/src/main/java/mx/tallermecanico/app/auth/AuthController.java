@@ -32,14 +32,17 @@ public class AuthController {
     private final SeguridadProperties seguridad;
     private final RateLimitService rateLimit;
     private final CodigoAccesoService codigosAcceso;
+    private final CodigoRespaldoService codigosRespaldo;
 
     public AuthController(AuthService auth, UserRepository users, SeguridadProperties seguridad,
-                          RateLimitService rateLimit, CodigoAccesoService codigosAcceso) {
+                          RateLimitService rateLimit, CodigoAccesoService codigosAcceso,
+                          CodigoRespaldoService codigosRespaldo) {
         this.auth = auth;
         this.users = users;
         this.seguridad = seguridad;
         this.rateLimit = rateLimit;
         this.codigosAcceso = codigosAcceso;
+        this.codigosRespaldo = codigosRespaldo;
     }
 
     public record RegisterRequest(
@@ -226,12 +229,14 @@ public class AuthController {
             var authToken = new UsernamePasswordAuthenticationToken(u.getEmail(), null, autoridades);
             authToken.setDetails(new WebAuthenticationDetails(request));
             SecurityContextHolder.getContext().setAuthentication(authToken);
+            boolean segundoFactor = u.isBackupCodeMfaEnabled();
+            if (segundoFactor) request.getSession(true).setAttribute(CodigosRespaldoController.SESION_PENDIENTE, true);
             u.touchLastLogin();
             users.save(u);
             rateLimit.limpiar(identificador, "EMAIL");
             rateLimit.limpiar(ip, "IP");
-            return Map.of("message", "Acceso verificado correctamente.",
-                    "redirect", "/dashboard");
+            return Map.of("message", "Acceso verificado correctamente.", "redirect",
+                    segundoFactor ? "/login?codigoRespaldo=true" : "/dashboard", "segundoFactor", Boolean.toString(segundoFactor));
         } catch (NegocioException ex) {
             rateLimit.registrarFallido(identificador, "EMAIL");
             rateLimit.registrarFallido(ip, "IP");

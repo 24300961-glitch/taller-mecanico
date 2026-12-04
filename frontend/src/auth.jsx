@@ -37,6 +37,7 @@ export function AuthProvider({ children }) {
       return { ok: false, mensaje: data.message || 'Acceso bloqueado temporalmente por demasiados intentos fallidos.' };
     }
     const url = res.url || '';
+    if (url.includes('codigoRespaldo=true')) return { ok: false, segundoFactor: true };
     if (url.includes('/dashboard')) {
       olvidarCsrf();
       const data = await refrescar();
@@ -50,6 +51,24 @@ export function AuthProvider({ children }) {
     }
     return { ok: false, mensaje: 'Correo o contraseña incorrectos. Verifica tus datos e inténtalo de nuevo.' };
   }, [refrescar]);
+
+  const verificarCodigoRespaldo = useCallback(async (codigo) => {
+    const t = await csrf();
+    const res = await fetch('/api/auth/respaldo/verificar', { method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', [t.header]: t.token }, body: JSON.stringify({ codigo }) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || 'Código incorrecto o ya utilizado.');
+    olvidarCsrf(); const me = await refrescar(); return { ok: !!me };
+  }, [refrescar]);
+
+  const generarCodigosRespaldo = useCallback(async () => {
+    const t = await csrf();
+    const res = await fetch('/api/auth/respaldo/generar', { method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', [t.header]: t.token }, body: '{}' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || 'No se pudieron generar los códigos.');
+    return data.codigos;
+  }, []);
 
   const loginConPasskey = useCallback(async () => {
     const resultado = await autenticarPasskey();
@@ -97,6 +116,7 @@ export function AuthProvider({ children }) {
       throw new Error(err.message || 'Código de acceso inválido.');
     }
     const data = await res.json();
+    if (data.segundoFactor === 'true') return { ok: false, segundoFactor: true, ...data };
     olvidarCsrf();
     const me = await refrescar();
     return { ok: true, me, ...data };
@@ -125,7 +145,7 @@ export function AuthProvider({ children }) {
   );
 
   return (
-    <AuthContext.Provider value={{ me, cargando, refrescar, login, loginConPasskey, logout, solicitarCodigoAcceso, verificarCodigoAcceso, tienePermiso }}>
+    <AuthContext.Provider value={{ me, cargando, refrescar, login, loginConPasskey, logout, solicitarCodigoAcceso, verificarCodigoAcceso, verificarCodigoRespaldo, generarCodigosRespaldo, tienePermiso }}>
       {children}
     </AuthContext.Provider>
   );

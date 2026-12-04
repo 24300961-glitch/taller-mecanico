@@ -54,6 +54,7 @@ class AdminControllerWebSecurityTest {
 
     @MockitoBean UserRepository users;
     @MockitoBean RateLimitService rateLimit;
+    @MockitoBean CodigoRespaldoService codigosRespaldo;
     @MockitoBean JdbcOperations jdbcOperations;
     @MockitoBean RolRepository roles;
     @MockitoBean AuditService audit;

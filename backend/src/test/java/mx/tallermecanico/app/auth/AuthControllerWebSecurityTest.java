@@ -69,6 +69,7 @@ class AuthControllerWebSecurityTest {
     @MockitoBean RateLimitService rateLimit;
     @MockitoBean JdbcOperations jdbcOperations;
     @MockitoBean CodigoAccesoService codigosAcceso;
+    @MockitoBean CodigoRespaldoService codigosRespaldo;
 
     private UserAccount admin;
 

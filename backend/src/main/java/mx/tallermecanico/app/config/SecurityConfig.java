@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import mx.tallermecanico.app.audit.AuditService;
 import mx.tallermecanico.app.auth.UserRepository;
+import mx.tallermecanico.app.auth.UserAccount;
 import mx.tallermecanico.app.auth.RateLimitService;
 import mx.tallermecanico.app.auth.strategy.StrategyAuthenticationProvider;
 import mx.tallermecanico.app.common.Texto;
@@ -154,14 +155,18 @@ public class SecurityConfig {
                         .usernameParameter("email")
                         .passwordParameter("password")
                         .successHandler((req, res, auth) -> {
-                            users.findByEmail(auth.getName()).ifPresent(u -> {
+                            var cuenta = users.findByEmail(auth.getName());
+                            cuenta.ifPresent(u -> {
                                 u.touchLastLogin();
                                 users.save(u);
                             });
                             rateLimit.limpiar(Texto.correo(auth.getName()), "EMAIL");
                             rateLimit.limpiar(req.getRemoteAddr(), "IP");
                             audit.recordLogin(auth.getName(), true, "Inicio de sesión correcto");
-                            res.sendRedirect("/dashboard");
+                            if (cuenta.filter(UserAccount::isBackupCodeMfaEnabled).isPresent()) {
+                                req.getSession(true).setAttribute(mx.tallermecanico.app.auth.CodigosRespaldoController.SESION_PENDIENTE, true);
+                                res.sendRedirect("/login?codigoRespaldo=true");
+                            } else res.sendRedirect("/dashboard");
                         })
                         .failureHandler((req, res, ex) -> {
                             String email = req.getParameter("email");

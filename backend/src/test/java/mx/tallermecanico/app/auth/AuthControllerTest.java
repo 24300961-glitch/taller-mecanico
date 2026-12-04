@@ -25,7 +25,7 @@ class AuthControllerTest {
     @Mock CodigoAccesoService codigosAcceso;
 
     private AuthController controlador() {
-        return new AuthController(auth, users, seguridad, rateLimit, codigosAcceso);
+        return new AuthController(auth, users, seguridad, rateLimit, codigosAcceso, mock(CodigoRespaldoService.class));
     }
 
     @Test
