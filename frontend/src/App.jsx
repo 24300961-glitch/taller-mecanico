@@ -15,6 +15,7 @@ import Historial from './pages/Historial.jsx';
 import Usuarios from './pages/Usuarios.jsx';
 import Roles from './pages/Roles.jsx';
 import Documentacion from './pages/Documentacion.jsx';
+import Seguridad from './pages/Seguridad.jsx';
 
 function Cargando() {
   return (
@@ -180,6 +181,14 @@ export default function App() {
         element={
           <RutaPrivada algunPermiso={['ROLES_CREAR', 'ROLES_ASIGNAR']}>
             <Roles />
+          </RutaPrivada>
+        }
+      />
+      <Route
+        path="/seguridad"
+        element={
+          <RutaPrivada>
+            <Seguridad />
           </RutaPrivada>
         }
       />

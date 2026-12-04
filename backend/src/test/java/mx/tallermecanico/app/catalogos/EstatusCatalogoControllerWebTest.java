@@ -2,11 +2,13 @@ package mx.tallermecanico.app.catalogos;
 
 import mx.tallermecanico.app.audit.AuditService;
 import mx.tallermecanico.app.auth.UserRepository;
+import mx.tallermecanico.app.auth.RateLimitService;
 import mx.tallermecanico.app.auth.strategy.StrategyAuthenticationProvider;
 import mx.tallermecanico.app.config.SecurityConfig;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcOperations;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -31,6 +33,8 @@ class EstatusCatalogoControllerWebTest {
 
     @MockitoBean EstatusCatalogoService service;
     @MockitoBean UserRepository users;
+    @MockitoBean RateLimitService rateLimit;
+    @MockitoBean JdbcOperations jdbcOperations;
     @MockitoBean AuditService audit;
     @MockitoBean StrategyAuthenticationProvider provider;
 

@@ -12,10 +12,11 @@ const AVISOS = {
   password: 'Contraseña actualizada. Por seguridad, inicia sesión nuevamente.',
   expirada: 'Tu sesión se cerró porque cambiaron tus permisos o tu contraseña. Inicia sesión de nuevo.',
   sesion: 'Inicia sesión para continuar.',
+  bloqueada: 'Acceso bloqueado temporalmente por demasiados intentos fallidos. Intenta de nuevo más tarde.',
 };
 
 export default function Login() {
-  const { login, solicitarCodigoAcceso, verificarCodigoAcceso } = useAuth();
+  const { login, loginConPasskey, solicitarCodigoAcceso, verificarCodigoAcceso } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const [modo, setModo] = useState('contrasena'); // 'contrasena' | 'otp'
@@ -30,9 +31,11 @@ export default function Login() {
   const avisoInicial = (() => {
     if (params.get('error') === 'desactivada')
       return { tipo: 'danger', mensaje: 'Tu cuenta está desactivada. Contacta al administrador del taller.' };
+    if (params.get('error') === 'bloqueada')
+      return { tipo: 'danger', mensaje: AVISOS.bloqueada };
     for (const k of Object.keys(AVISOS)) {
       if (params.get(k) !== null)
-        return { tipo: k === 'error' ? 'danger' : k === 'expirada' || k === 'sesion' ? 'warning' : 'success', mensaje: AVISOS[k] };
+        return { tipo: k === 'error' || k === 'bloqueada' ? 'danger' : k === 'expirada' || k === 'sesion' ? 'warning' : 'success', mensaje: AVISOS[k] };
     }
     return null;
   })();
@@ -53,6 +56,20 @@ export default function Login() {
       const r = await login(email.trim(), password);
       if (r.ok) navigate('/dashboard', { replace: true });
       else mostrar('danger', r.mensaje);
+    } catch (err) {
+      mostrarError(err);
+    } finally {
+      setOcupado(false);
+    }
+  };
+
+  const entrarConWindowsHello = async () => {
+    limpiar();
+    setOcupado(true);
+    try {
+      const r = await loginConPasskey();
+      if (r.ok) navigate('/dashboard', { replace: true });
+      else mostrar('danger', 'No se pudo iniciar sesión con Windows Hello.');
     } catch (err) {
       mostrarError(err);
     } finally {
@@ -159,6 +176,10 @@ export default function Login() {
                 <BotonCargando type="submit" className="btn btn-login-primary w-100" cargando={ocupado} textoCargando="Verificando...">
                   Entrar al portal
                 </BotonCargando>
+                <button type="button" className="btn btn-outline-primary w-100 mt-2" onClick={entrarConWindowsHello} disabled={ocupado}>
+                  Entrar con PIN de Windows Hello
+                </button>
+                <div className="form-text mt-2">Windows verifica tu PIN en este dispositivo; el taller no lo recibe.</div>
               </form>
             )}
 

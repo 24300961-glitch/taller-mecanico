@@ -1,8 +1,13 @@
 package mx.tallermecanico.app.config;
 
 import mx.tallermecanico.app.auth.RateLimitService;
+import mx.tallermecanico.app.error.NegocioException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -20,9 +25,11 @@ import java.io.IOException;
 public class RateLimitFilter extends OncePerRequestFilter {
 
     private final RateLimitService rateLimit;
+    private final ObjectMapper objectMapper;
 
-    public RateLimitFilter(RateLimitService rateLimit) {
+    public RateLimitFilter(RateLimitService rateLimit, ObjectMapper objectMapper) {
         this.rateLimit = rateLimit;
+        this.objectMapper = objectMapper;
     }
 
     @Override
@@ -37,8 +44,20 @@ public class RateLimitFilter extends OncePerRequestFilter {
             String identificador = (email != null && !email.isBlank()) ? email.trim().toLowerCase() : request.getRemoteAddr();
             String tipo = (email != null && !email.isBlank()) ? "EMAIL" : "IP";
 
-            rateLimit.verificarAcceso(identificador, tipo);
-            rateLimit.verificarAcceso(request.getRemoteAddr(), "IP");
+            try {
+                rateLimit.verificarAcceso(identificador, tipo);
+                rateLimit.verificarAcceso(request.getRemoteAddr(), "IP");
+            } catch (NegocioException ex) {
+                response.setStatus(ex.getStatus().value());
+                response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                response.setCharacterEncoding("UTF-8");
+                Map<String, Object> body = new LinkedHashMap<>();
+                body.put("status", ex.getStatus().value());
+                body.put("message", ex.getMessage());
+                if (ex.getDatos() != null) body.putAll(ex.getDatos());
+                objectMapper.writeValue(response.getOutputStream(), body);
+                return;
+            }
         }
 
         filterChain.doFilter(request, response);

@@ -13,6 +13,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.jdbc.core.JdbcOperations;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -32,6 +33,7 @@ import java.util.NoSuchElementException;
 import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -64,6 +66,9 @@ class AuthControllerWebSecurityTest {
     @MockitoBean UserRepository users;
     @MockitoBean SeguridadProperties seguridad;
     @MockitoBean AuditService audit;
+    @MockitoBean RateLimitService rateLimit;
+    @MockitoBean JdbcOperations jdbcOperations;
+    @MockitoBean CodigoAccesoService codigosAcceso;
 
     private UserAccount admin;
 
@@ -134,6 +139,8 @@ class AuthControllerWebSecurityTest {
         mvc.perform(post("/login").param("email", CORREO_ADMIN).param("password", CLAVE).with(csrf()))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/dashboard"));
+        verify(rateLimit).limpiar(CORREO_ADMIN, "EMAIL");
+        verify(rateLimit).limpiar(anyString(), eq("IP"));
     }
 
     @Test
@@ -143,6 +150,18 @@ class AuthControllerWebSecurityTest {
         mvc.perform(post("/login").param("email", CORREO_ADMIN).param("password", "ClaveEquivocada123!").with(csrf()))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/login?error=credenciales"));
+        verify(rateLimit).registrarFallido(CORREO_ADMIN, "EMAIL");
+        verify(rateLimit).registrarFallido(anyString(), eq("IP"));
+    }
+
+    @Test
+    @DisplayName("login_quintoIntentoFallido_bloqueaDuranteTreintaMinutos")
+    void login_quintoIntentoFallido_bloqueaDuranteTreintaMinutos() throws Exception {
+        when(rateLimit.registrarFallido(CORREO_ADMIN, "EMAIL")).thenReturn(true);
+
+        mvc.perform(post("/login").param("email", CORREO_ADMIN).param("password", "ClaveEquivocada123!").with(csrf()))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/login?error=bloqueada"));
     }
 
     @Test

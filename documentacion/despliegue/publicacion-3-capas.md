@@ -86,6 +86,8 @@ Alternativas válidas: Railway (API + MySQL), Fly.io (API), Netlify (frontend), 
 | `MAIL_USERNAME` / `MAIL_PASSWORD` | `********` | Para correos |
 | `JAVA_OPTS` | `-Xms256m -Xmx512m -XX:+UseSerialGC` | Recomendada |
 
+> Windows Hello / passkeys valida el origen configurado en `APP_BASE_URL`. En producción debe ser la URL HTTPS exacta con la que el usuario abre el portal; las credenciales quedan ligadas a ese dominio.
+
 > **Crítico:** sin `DB_DDL_AUTO=validate`, Hibernate usa `create-drop` y puede **borrar las tablas** al apagar. Sin `DB_DIALECT`, usa el dialecto de H2 y falla contra MySQL/MariaDB.
 >
 > Sin `DB_URL`, la app arranca con H2 en memoria y **pierde todo al reiniciar**.
@@ -140,7 +142,9 @@ export default {
     const vaAlBackend =
       p.startsWith('/api/') ||
       p.startsWith('/storage/') ||
+      p.startsWith('/webauthn/') ||
       p === '/logout' ||
+      p === '/login/webauthn' ||
       (p === '/login' && request.method === 'POST');
 
     const destino = vaAlBackend ? BACKEND : FRONTEND;
@@ -185,7 +189,8 @@ Con el Worker, el navegador solo habla con `https://app.tudominio.com`:
 | Ruta | Destino |
 | --- | --- |
 | `GET /login`, `GET /dashboard`, `GET /clientes` | Vercel |
-| `POST /login`, `POST /logout` | Render |
+| `POST /login`, `POST /login/webauthn`, `POST /logout` | Render |
+| `/webauthn/*` | Render |
 | `/api/*`, `/storage/*` | Render |
 | MySQL | Solo Render, por red privada |
 
@@ -205,6 +210,7 @@ Con el Worker, el navegador solo habla con `https://app.tudominio.com`:
 | 8 | Intentar conectar a MySQL desde fuera | **Debe fallar** |
 | 9 | Reiniciar el servicio de Render | Los datos siguen (MySQL) y las fotos siguen (disco) |
 | 10 | `GET /storage/<foto>` | Devuelve la imagen |
+| 11 | Registrar e iniciar sesión con Windows Hello | El portal pide el PIN/biometría de la laptop |
 
 ---
 

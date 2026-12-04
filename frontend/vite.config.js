@@ -13,6 +13,7 @@ export default defineConfig({
       '/diagramas': 'http://localhost:8080',
       '/logout': 'http://localhost:8080',
       '/login': 'http://localhost:8080',
+      '/webauthn': 'http://localhost:8080',
     },
   },
   build: {

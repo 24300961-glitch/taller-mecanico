@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { api, csrf, olvidarCsrf } from './api.js';
+import { autenticarPasskey } from './webauthn.js';
 
 const AuthContext = createContext(null);
 
@@ -31,6 +32,10 @@ export function AuthProvider({ children }) {
       body: new URLSearchParams({ email, password }),
       redirect: 'follow',
     });
+    if (res.status === 429) {
+      const data = await res.json().catch(() => ({}));
+      return { ok: false, mensaje: data.message || 'Acceso bloqueado temporalmente por demasiados intentos fallidos.' };
+    }
     const url = res.url || '';
     if (url.includes('/dashboard')) {
       olvidarCsrf();
@@ -40,7 +45,18 @@ export function AuthProvider({ children }) {
     if (url.includes('error=desactivada')) {
       return { ok: false, mensaje: 'Tu cuenta está desactivada. Contacta al administrador del taller.' };
     }
+    if (url.includes('error=bloqueada')) {
+      return { ok: false, mensaje: 'Acceso bloqueado por 30 minutos después de cinco intentos fallidos.' };
+    }
     return { ok: false, mensaje: 'Correo o contraseña incorrectos. Verifica tus datos e inténtalo de nuevo.' };
+  }, [refrescar]);
+
+  const loginConPasskey = useCallback(async () => {
+    const resultado = await autenticarPasskey();
+    if (!resultado.authenticated) throw new Error('No se pudo verificar Windows Hello.');
+    olvidarCsrf();
+    const data = await refrescar();
+    return { ok: !!data, me: data };
   }, [refrescar]);
 
   /** Solicita un código de acceso de un solo uso (OTP) para el correo indicado. */
@@ -109,7 +125,7 @@ export function AuthProvider({ children }) {
   );
 
   return (
-    <AuthContext.Provider value={{ me, cargando, refrescar, login, logout, solicitarCodigoAcceso, verificarCodigoAcceso, tienePermiso }}>
+    <AuthContext.Provider value={{ me, cargando, refrescar, login, loginConPasskey, logout, solicitarCodigoAcceso, verificarCodigoAcceso, tienePermiso }}>
       {children}
     </AuthContext.Provider>
   );

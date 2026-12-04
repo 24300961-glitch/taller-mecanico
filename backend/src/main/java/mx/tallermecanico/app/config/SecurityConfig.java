@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import mx.tallermecanico.app.audit.AuditService;
 import mx.tallermecanico.app.auth.UserRepository;
+import mx.tallermecanico.app.auth.RateLimitService;
 import mx.tallermecanico.app.auth.strategy.StrategyAuthenticationProvider;
 import mx.tallermecanico.app.common.Texto;
 import mx.tallermecanico.app.seguridad.Rol;
@@ -27,9 +28,13 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
 import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
+import org.springframework.jdbc.core.JdbcOperations;
+import org.springframework.security.web.webauthn.management.JdbcPublicKeyCredentialUserEntityRepository;
+import org.springframework.security.web.webauthn.management.JdbcUserCredentialRepository;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.net.URI;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -62,6 +67,16 @@ public class SecurityConfig {
     @Bean
     HttpSessionEventPublisher httpSessionEventPublisher() {
         return new HttpSessionEventPublisher();
+    }
+
+    @Bean
+    JdbcPublicKeyCredentialUserEntityRepository passkeyUsers(JdbcOperations jdbc) {
+        return new JdbcPublicKeyCredentialUserEntityRepository(jdbc);
+    }
+
+    @Bean
+    JdbcUserCredentialRepository passkeyCredentials(JdbcOperations jdbc) {
+        return new JdbcUserCredentialRepository(jdbc);
     }
 
     /** Carga cuentas y permisos desde los repositorios.
@@ -102,7 +117,17 @@ public class SecurityConfig {
      */
     @Bean
     SecurityFilterChain filterChain(HttpSecurity http, UserRepository users, AuditService audit,
-                                    SessionRegistry sessionRegistry, StrategyAuthenticationProvider strategyProvider) throws Exception {
+                                    SessionRegistry sessionRegistry, StrategyAuthenticationProvider strategyProvider,
+                                    RateLimitService rateLimit,
+                                    org.springframework.core.env.Environment environment) throws Exception {
+        URI appUri = URI.create(environment.getProperty("app.base-url", "http://localhost:8080"));
+        String relyingPartyId = appUri.getHost();
+        if (relyingPartyId == null || appUri.getScheme() == null) {
+            throw new IllegalStateException("app.base-url debe ser una URL con esquema y dominio para Windows Hello.");
+        }
+        String origin = appUri.getScheme() + "://" + appUri.getRawAuthority();
+        List<String> allowedPasskeyOrigins = new ArrayList<>(List.of(origin));
+        if ("localhost".equals(relyingPartyId)) allowedPasskeyOrigins.add("http://localhost:5173");
         return http
                 .authorizeHttpRequests(a -> a
                         .requestMatchers("/", "/login", "/registro", "/recuperar", "/reset-password", "/error",
@@ -133,6 +158,8 @@ public class SecurityConfig {
                                 u.touchLastLogin();
                                 users.save(u);
                             });
+                            rateLimit.limpiar(Texto.correo(auth.getName()), "EMAIL");
+                            rateLimit.limpiar(req.getRemoteAddr(), "IP");
                             audit.recordLogin(auth.getName(), true, "Inicio de sesión correcto");
                             res.sendRedirect("/dashboard");
                         })
@@ -141,10 +168,19 @@ public class SecurityConfig {
                             boolean desactivada = ex instanceof DisabledException;
                             audit.recordLogin(email == null ? "" : Texto.correo(email), false,
                                     desactivada ? "Cuenta desactivada" : "Credenciales inválidas");
-                            res.sendRedirect(desactivada ? "/login?error=desactivada" : "/login?error=credenciales");
+                            boolean bloqueadaCorreo = email != null && !email.isBlank()
+                                    && rateLimit.registrarFallido(Texto.correo(email), "EMAIL");
+                            boolean bloqueadaIp = rateLimit.registrarFallido(req.getRemoteAddr(), "IP");
+                            String destino = desactivada ? "/login?error=desactivada"
+                                    : (bloqueadaCorreo || bloqueadaIp ? "/login?error=bloqueada" : "/login?error=credenciales");
+                            res.sendRedirect(destino);
                         })
                         .permitAll()
                 )
+                .webAuthn(w -> w
+                        .rpId(relyingPartyId)
+                        .rpName("Taller Mecánico")
+                        .allowedOrigins(allowedPasskeyOrigins.toArray(String[]::new)))
                 .logout(l -> l
                         .logoutRequestMatcher(AntPathRequestMatcher.antMatcher(org.springframework.http.HttpMethod.POST, "/logout"))
                         .logoutSuccessUrl("/login?logout=true")
