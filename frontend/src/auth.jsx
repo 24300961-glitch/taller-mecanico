@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { api, csrf, olvidarCsrf } from './api.js';
-import { autenticarPasskey } from './webauthn.js';
+import { autenticarPasskey, completarPasskeyMfa } from './webauthn.js';
 
 const AuthContext = createContext(null);
 
@@ -38,6 +38,9 @@ export function AuthProvider({ children }) {
     }
     const url = res.url || '';
     if (url.includes('codigoRespaldo=true')) return { ok: false, segundoFactor: true };
+    if (url.includes('windowsHello=true')) {
+      return { ok: false, passkeyRequired: true, enrollmentRequired: url.includes('registrarWindowsHello=true') };
+    }
     if (url.includes('/dashboard')) {
       olvidarCsrf();
       const data = await refrescar();
@@ -73,6 +76,8 @@ export function AuthProvider({ children }) {
   const loginConPasskey = useCallback(async () => {
     const resultado = await autenticarPasskey();
     if (!resultado.authenticated) throw new Error('No se pudo verificar Windows Hello.');
+    olvidarCsrf();
+    await completarPasskeyMfa();
     olvidarCsrf();
     const data = await refrescar();
     return { ok: !!data, me: data };
@@ -116,6 +121,14 @@ export function AuthProvider({ children }) {
       throw new Error(err.message || 'Código de acceso inválido.');
     }
     const data = await res.json();
+    if (data.passkeyRequired === 'true') {
+      return {
+        ...data,
+        ok: false,
+        passkeyRequired: true,
+        enrollmentRequired: data.enrollmentRequired === 'true',
+      };
+    }
     if (data.segundoFactor === 'true') return { ok: false, segundoFactor: true, ...data };
     olvidarCsrf();
     const me = await refrescar();

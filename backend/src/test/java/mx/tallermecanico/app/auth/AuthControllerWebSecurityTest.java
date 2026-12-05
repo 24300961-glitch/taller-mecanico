@@ -70,6 +70,7 @@ class AuthControllerWebSecurityTest {
     @MockitoBean JdbcOperations jdbcOperations;
     @MockitoBean CodigoAccesoService codigosAcceso;
     @MockitoBean CodigoRespaldoService codigosRespaldo;
+    @MockitoBean PasskeyMfaService passkeyMfa;
 
     private UserAccount admin;
 
@@ -134,12 +135,12 @@ class AuthControllerWebSecurityTest {
     }
 
     @Test
-    @DisplayName("login_credencialesCorrectas_redirigeAlDashboard")
-    void login_credencialesCorrectas_redirigeAlDashboard() throws Exception {
+    @DisplayName("login_credencialesCorrectas_pideWindowsHello")
+    void login_credencialesCorrectas_pideWindowsHello() throws Exception {
         // Arrange / Act / Assert
         mvc.perform(post("/login").param("email", CORREO_ADMIN).param("password", CLAVE).with(csrf()))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/dashboard"));
+                .andExpect(redirectedUrl("/login?windowsHello=true"));
         verify(rateLimit).limpiar(CORREO_ADMIN, "EMAIL");
         verify(rateLimit).limpiar(anyString(), eq("IP"));
     }

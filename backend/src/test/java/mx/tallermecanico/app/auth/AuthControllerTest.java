@@ -25,7 +25,9 @@ class AuthControllerTest {
     @Mock CodigoAccesoService codigosAcceso;
 
     private AuthController controlador() {
-        return new AuthController(auth, users, seguridad, rateLimit, codigosAcceso, mock(CodigoRespaldoService.class));
+        return new AuthController(auth, users, seguridad, rateLimit, codigosAcceso,
+                mock(CodigoRespaldoService.class), mock(PasskeyMfaService.class),
+                mock(org.springframework.security.web.context.SecurityContextRepository.class));
     }
 
     @Test

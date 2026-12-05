@@ -13,6 +13,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -28,10 +29,19 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
 import org.springframework.jdbc.core.JdbcOperations;
 import org.springframework.security.web.webauthn.management.JdbcPublicKeyCredentialUserEntityRepository;
 import org.springframework.security.web.webauthn.management.JdbcUserCredentialRepository;
+import org.springframework.security.web.webauthn.management.WebAuthnRelyingPartyOperations;
+import org.springframework.security.web.webauthn.management.Webauthn4JRelyingPartyOperations;
+import org.springframework.security.web.webauthn.api.AuthenticatorSelectionCriteria;
+import org.springframework.security.web.webauthn.api.PublicKeyCredentialRpEntity;
+import org.springframework.security.web.webauthn.api.ResidentKeyRequirement;
+import org.springframework.security.web.webauthn.api.UserVerificationRequirement;
+import mx.tallermecanico.app.auth.PasskeyMfaService;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -62,6 +72,11 @@ public class SecurityConfig {
         return new SessionRegistryImpl();
     }
 
+    @Bean
+    SecurityContextRepository securityContextRepository() {
+        return new HttpSessionSecurityContextRepository();
+    }
+
     /** Publica eventos de sesión del contenedor servlet para Spring Security.
      * @return publisher de eventos HTTP de sesión
      */
@@ -78,6 +93,31 @@ public class SecurityConfig {
     @Bean
     JdbcUserCredentialRepository passkeyCredentials(JdbcOperations jdbc) {
         return new JdbcUserCredentialRepository(jdbc);
+    }
+
+    @Bean
+    WebAuthnRelyingPartyOperations webAuthnRelyingPartyOperations(
+            JdbcPublicKeyCredentialUserEntityRepository users,
+            JdbcUserCredentialRepository credentials,
+            org.springframework.core.env.Environment environment) {
+        URI appUri = URI.create(environment.getProperty("app.base-url", "http://localhost:8080"));
+        String rpId = appUri.getHost();
+        if (rpId == null || appUri.getScheme() == null) {
+            throw new IllegalStateException("app.base-url debe ser una URL con esquema y dominio para Windows Hello.");
+        }
+        List<String> origins = new ArrayList<>(List.of(appUri.getScheme() + "://" + appUri.getRawAuthority()));
+        if ("localhost".equals(rpId)) origins.add("http://localhost:5173");
+        var operations = new Webauthn4JRelyingPartyOperations(
+                users, credentials, PublicKeyCredentialRpEntity.builder().id(rpId).name("Taller Mecánico").build(),
+                java.util.Set.copyOf(origins));
+        operations.setCustomizeRequestOptions(options ->
+                options.userVerification(UserVerificationRequirement.REQUIRED));
+        operations.setCustomizeCreationOptions(options -> options.authenticatorSelection(
+                AuthenticatorSelectionCriteria.builder()
+                        .residentKey(ResidentKeyRequirement.REQUIRED)
+                        .userVerification(UserVerificationRequirement.REQUIRED)
+                        .build()));
+        return operations;
     }
 
     /** Carga cuentas y permisos desde los repositorios.
@@ -120,6 +160,8 @@ public class SecurityConfig {
     SecurityFilterChain filterChain(HttpSecurity http, UserRepository users, AuditService audit,
                                     SessionRegistry sessionRegistry, StrategyAuthenticationProvider strategyProvider,
                                     RateLimitService rateLimit,
+                                    ObjectProvider<PasskeyMfaService> passkeyMfaProvider,
+                                    SecurityContextRepository securityContextRepository,
                                     org.springframework.core.env.Environment environment) throws Exception {
         URI appUri = URI.create(environment.getProperty("app.base-url", "http://localhost:8080"));
         String relyingPartyId = appUri.getHost();
@@ -148,6 +190,7 @@ public class SecurityConfig {
                         .maximumSessions(-1)
                         .sessionRegistry(sessionRegistry)
                         .expiredUrl("/login?expirada=true"))
+                .securityContext(c -> c.securityContextRepository(securityContextRepository))
                 .authenticationProvider(strategyProvider)
                 .formLogin(f -> f
                         .loginPage("/login")
@@ -163,10 +206,15 @@ public class SecurityConfig {
                             rateLimit.limpiar(Texto.correo(auth.getName()), "EMAIL");
                             rateLimit.limpiar(req.getRemoteAddr(), "IP");
                             audit.recordLogin(auth.getName(), true, "Inicio de sesión correcto");
-                            if (cuenta.filter(UserAccount::isBackupCodeMfaEnabled).isPresent()) {
-                                req.getSession(true).setAttribute(mx.tallermecanico.app.auth.CodigosRespaldoController.SESION_PENDIENTE, true);
-                                res.sendRedirect("/login?codigoRespaldo=true");
-                            } else res.sendRedirect("/dashboard");
+                            PasskeyMfaService passkeyMfa = passkeyMfaProvider.getIfAvailable();
+                            boolean requiereRegistro = passkeyMfa != null && passkeyMfa.iniciar(auth.getName(), req);
+                            if (passkeyMfa == null) {
+                                res.sendRedirect("/dashboard");
+                                return;
+                            }
+                            res.sendRedirect(requiereRegistro
+                                    ? "/login?windowsHello=true&registrarWindowsHello=true"
+                                    : "/login?windowsHello=true");
                         })
                         .failureHandler((req, res, ex) -> {
                             String email = req.getParameter("email");

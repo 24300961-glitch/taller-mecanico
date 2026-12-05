@@ -36,7 +36,7 @@ export default function Seguridad() {
       <div className="data-card shadow-sm">
         <div className="p-3 p-md-4 border-bottom">
           <h2 className="h6 fw-bold">Códigos de respaldo</h2>
-          <p>Gratis y sin USB. Después de la contraseña, introduce un código. Cada código se usa una sola vez.</p>
+          <p>Usa estos códigos de un solo uso solo si no puedes verificarte con Windows Hello. Cada código se consume al usarlo.</p>
           <button type="button" className="btn btn-outline-primary" disabled={cargando} onClick={generarRespaldo}>Generar 8 códigos</button>
           {codigos.length > 0 && <pre className="mt-3 p-3 bg-light border rounded user-select-all">{codigos.join('\n')}</pre>}
         </div>
@@ -45,10 +45,10 @@ export default function Seguridad() {
         </div>
         <div className="p-3 p-md-4">
           <p>
-            Registra esta laptop para iniciar sesión con Windows Hello. Al entrar, Windows te pedirá tu PIN o biometría.
-            El PIN se verifica en tu dispositivo y no se envía al taller.
+            Registra esta laptop para confirmar tu identidad después de ingresar tu contraseña o código de acceso.
+            Windows te pedirá el PIN o la biometría; el dato se verifica en tu dispositivo y no se envía al taller.
           </p>
-          <p className="small text-muted">Puedes seguir entrando con tu contraseña o con el código enviado a tu correo.</p>
+          <p className="small text-muted">Después de registrar Windows Hello, será obligatorio confirmarlo antes de entrar al sistema.</p>
           {mensaje && <div className={`alert alert-${mensaje.tipo}`} role="status">{mensaje.texto}</div>}
           <form onSubmit={registrar} className="row g-3 align-items-end">
             <div className="col-md-7">

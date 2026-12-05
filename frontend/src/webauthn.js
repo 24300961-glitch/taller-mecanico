@@ -87,3 +87,7 @@ export async function autenticarPasskey() {
   if (!credencial) throw new Error('Se canceló el inicio de sesión con Windows Hello.');
   return postJson('/login/webauthn', credencialPublica(credencial));
 }
+
+export async function completarPasskeyMfa() {
+  return postJson('/api/auth/passkey/completar', {});
+}

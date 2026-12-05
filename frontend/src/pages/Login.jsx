@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth.jsx';
 import BrandPanel from '../components/BrandPanel.jsx';
 import { Alerta, BotonCargando, PasswordConOjo, useAlerta } from '../components/ui.jsx';
+import { registrarPasskey } from '../webauthn.js';
 
 const AVISOS = {
   error: 'Correo o contraseña incorrectos. Verifica tus datos e inténtalo de nuevo.',
@@ -24,7 +25,10 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [codigo, setCodigo] = useState('');
   const [codigoEnviado, setCodigoEnviado] = useState(false);
-  const [segundoFactor, setSegundoFactor] = useState(false);
+  const [segundoFactor, setSegundoFactor] = useState(params.get('codigoRespaldo') === 'true');
+  const [passkeyPendiente, setPasskeyPendiente] = useState(params.get('windowsHello') === 'true');
+  const [registroPasskeyPendiente, setRegistroPasskeyPendiente] = useState(params.get('registrarWindowsHello') === 'true');
+  const [nombrePasskey, setNombrePasskey] = useState('Windows Hello');
   const [errores, setErrores] = useState({});
   const [ocupado, setOcupado] = useState(false);
   const { alerta, mostrar, mostrarError, limpiar } = useAlerta();
@@ -56,6 +60,10 @@ export default function Login() {
     try {
       const r = await login(email.trim(), password);
       if (r.ok) navigate('/dashboard', { replace: true });
+      else if (r.passkeyRequired) {
+        setPasskeyPendiente(true);
+        setRegistroPasskeyPendiente(r.enrollmentRequired);
+      }
       else if (r.segundoFactor) setSegundoFactor(true);
       else mostrar('danger', r.mensaje);
     } catch (err) {
@@ -69,6 +77,33 @@ export default function Login() {
     ev.preventDefault(); setOcupado(true); limpiar();
     try { const r = await verificarCodigoRespaldo(codigo); if (r.ok) navigate('/dashboard', { replace: true }); }
     catch (err) { mostrarError(err); } finally { setOcupado(false); }
+  };
+
+  const verificarWindowsHello = async () => {
+    setOcupado(true); limpiar();
+    try {
+      const r = await loginConPasskey();
+      if (r.ok) navigate('/dashboard', { replace: true });
+      else mostrar('danger', 'No se pudo verificar Windows Hello.');
+    } catch (err) {
+      mostrarError(err);
+    } finally {
+      setOcupado(false);
+    }
+  };
+
+  const registrarWindowsHello = async (ev) => {
+    ev.preventDefault(); setOcupado(true); limpiar();
+    try {
+      await registrarPasskey(nombrePasskey);
+      setRegistroPasskeyPendiente(false);
+      window.history.replaceState({}, '', '/login?windowsHello=true');
+      mostrar('success', 'Dispositivo registrado. Ahora confirma tu identidad con Windows Hello para continuar.');
+    } catch (err) {
+      mostrarError(err);
+    } finally {
+      setOcupado(false);
+    }
   };
 
   const entrarConWindowsHello = async () => {
@@ -118,6 +153,10 @@ export default function Login() {
     try {
       const r = await verificarCodigoAcceso(email.trim(), codigo.trim());
       if (r.ok) navigate('/dashboard', { replace: true });
+      else if (r.passkeyRequired) {
+        setPasskeyPendiente(true);
+        setRegistroPasskeyPendiente(r.enrollmentRequired);
+      }
       else if (r.segundoFactor) setSegundoFactor(true);
       else mostrar('danger', r.mensaje || 'No se pudo verificar el código.');
     } catch (err) {
@@ -138,8 +177,7 @@ export default function Login() {
             {avisoInicial && <Alerta tipo={avisoInicial.tipo} mensaje={avisoInicial.mensaje} onCerrar={() => {}} />}
             {alerta && <Alerta tipo={alerta.tipo} mensaje={alerta.mensaje} detalles={alerta.detalles} onCerrar={limpiar} />}
 
-            {/* Selector de modo de acceso */}
-            <div className="mb-3">
+            {!segundoFactor && !passkeyPendiente && <div className="mb-3">
               <div className="btn-group w-100" role="group">
                 <button
                   type="button"
@@ -156,7 +194,7 @@ export default function Login() {
                   Código de acceso (sin contraseña)
                 </button>
               </div>
-            </div>
+            </div>}
 
             {segundoFactor ? (
               <form onSubmit={verificarRespaldo}>
@@ -166,6 +204,35 @@ export default function Login() {
                 <p className="small text-muted">Cada código sirve una sola vez.</p>
                 <BotonCargando type="submit" className="btn btn-login-primary w-100" cargando={ocupado} textoCargando="Verificando...">Verificar e ingresar</BotonCargando>
               </form>
+            ) : passkeyPendiente ? (
+              <section className="border rounded p-3 bg-white" aria-live="polite">
+                <h3 className="h6 fw-bold">Verificación obligatoria</h3>
+                {registroPasskeyPendiente ? (
+                  <>
+                    <p className="text-muted">Esta cuenta aún no tiene Windows Hello registrado. Registra este dispositivo para continuar.</p>
+                    <form onSubmit={registrarWindowsHello}>
+                      <label htmlFor="nombrePasskeyLogin" className="form-label">Nombre del dispositivo</label>
+                      <input id="nombrePasskeyLogin" className="form-control mb-3" maxLength="100" required
+                        value={nombrePasskey} onChange={(ev) => setNombrePasskey(ev.target.value)} />
+                      <BotonCargando type="submit" className="btn btn-login-primary w-100" cargando={ocupado} textoCargando="Esperando a Windows...">
+                        Registrar Windows Hello
+                      </BotonCargando>
+                    </form>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-muted">Confirma con el PIN o la biometría de Windows Hello para entrar al sistema.</p>
+                    <BotonCargando type="button" className="btn btn-login-primary w-100" cargando={ocupado}
+                      textoCargando="Esperando a Windows..." onClick={verificarWindowsHello}>
+                      Verificar con Windows Hello
+                    </BotonCargando>
+                  </>
+                )}
+                <button type="button" className="btn btn-link w-100 mt-2" disabled={ocupado}
+                  onClick={() => { setPasskeyPendiente(false); setSegundoFactor(true); setCodigo(''); limpiar(); }}>
+                  Usar un código de respaldo de emergencia
+                </button>
+              </section>
             ) : modo === 'contrasena' && (
               <form noValidate onSubmit={enviarContrasena}>
                 <div className="mb-3">

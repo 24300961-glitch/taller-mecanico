@@ -14,7 +14,9 @@ import mx.tallermecanico.app.seguridad.SeguridadProperties;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.authentication.WebAuthenticationDetails;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.*;
@@ -33,16 +35,21 @@ public class AuthController {
     private final RateLimitService rateLimit;
     private final CodigoAccesoService codigosAcceso;
     private final CodigoRespaldoService codigosRespaldo;
+    private final PasskeyMfaService passkeyMfa;
+    private final SecurityContextRepository securityContextRepository;
 
     public AuthController(AuthService auth, UserRepository users, SeguridadProperties seguridad,
                           RateLimitService rateLimit, CodigoAccesoService codigosAcceso,
-                          CodigoRespaldoService codigosRespaldo) {
+                          CodigoRespaldoService codigosRespaldo, PasskeyMfaService passkeyMfa,
+                          SecurityContextRepository securityContextRepository) {
         this.auth = auth;
         this.users = users;
         this.seguridad = seguridad;
         this.rateLimit = rateLimit;
         this.codigosAcceso = codigosAcceso;
         this.codigosRespaldo = codigosRespaldo;
+        this.passkeyMfa = passkeyMfa;
+        this.securityContextRepository = securityContextRepository;
     }
 
     public record RegisterRequest(
@@ -206,7 +213,9 @@ public class AuthController {
      */
     @PostMapping("/login-verificar-codigo")
     @ResponseStatus(HttpStatus.OK)
-    public Map<String, String> verificarCodigoAcceso(@Valid @RequestBody CodigoAccesoRequest r, HttpServletRequest request) {
+    public Map<String, String> verificarCodigoAcceso(@Valid @RequestBody CodigoAccesoRequest r,
+                                                      HttpServletRequest request,
+                                                      jakarta.servlet.http.HttpServletResponse response) {
         String identificador = Texto.correo(r.correo());
         String ip = request.getRemoteAddr();
         rateLimit.verificarAcceso(identificador, "EMAIL");
@@ -222,21 +231,25 @@ public class AuthController {
                 throw new NegocioException(HttpStatus.FORBIDDEN, "Tu cuenta está desactivada. Contacta al administrador.");
             }
             // Crear autenticación y establecer en el contexto de seguridad.
-            var autoridades = java.util.List.of(
-                    new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_" + u.getRol().getClave()));
+            var autoridades = new java.util.ArrayList<>(java.util.List.of(
+                    new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_" + u.getRol().getClave())));
             u.getRol().getPermisos().forEach(p ->
                     autoridades.add(new org.springframework.security.core.authority.SimpleGrantedAuthority(p.name())));
             var authToken = new UsernamePasswordAuthenticationToken(u.getEmail(), null, autoridades);
             authToken.setDetails(new WebAuthenticationDetails(request));
-            SecurityContextHolder.getContext().setAuthentication(authToken);
-            boolean segundoFactor = u.isBackupCodeMfaEnabled();
-            if (segundoFactor) request.getSession(true).setAttribute(CodigosRespaldoController.SESION_PENDIENTE, true);
+            SecurityContext context = SecurityContextHolder.createEmptyContext();
+            context.setAuthentication(authToken);
+            SecurityContextHolder.setContext(context);
+            boolean requiereRegistro = passkeyMfa.iniciar(u.getEmail(), request);
+            securityContextRepository.saveContext(context, request, response);
             u.touchLastLogin();
             users.save(u);
             rateLimit.limpiar(identificador, "EMAIL");
             rateLimit.limpiar(ip, "IP");
-            return Map.of("message", "Acceso verificado correctamente.", "redirect",
-                    segundoFactor ? "/login?codigoRespaldo=true" : "/dashboard", "segundoFactor", Boolean.toString(segundoFactor));
+            return Map.of("message", "Acceso verificado. Confirma tu identidad con Windows Hello.",
+                    "redirect", "/login?windowsHello=true",
+                    "passkeyRequired", "true",
+                    "enrollmentRequired", Boolean.toString(requiereRegistro));
         } catch (NegocioException ex) {
             rateLimit.registrarFallido(identificador, "EMAIL");
             rateLimit.registrarFallido(ip, "IP");
